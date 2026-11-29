@@ -1467,4 +1467,10 @@ export const EN: Record<string, string> = {
   "ကပ်ကျန်ဗူး": "Stuck bottles",
   "ဗူးခွံ ပြန်မအပ်တာ": "No empties returned for",
   "ဗူးခွံ ပြန်ဝင်နေဆဲ": "Empties actively returning",
+
+  // Agent Monitor v1.1 (migration 0057) — Total Dock Silence Alert.
+  "ရေမယူ/ဗူးမအပ် သတိပြုရန်": "Delivery & return silence alert",
+  "ရေမယူ/ဗူးမအပ်တာ": "No delivery/return for",
+  "စောင့်ကြည့်အဆင့်:": "Watch level:",
+  "အမြန်စစ်ဆေးရန် (ရေမယူ/ဗူးမအပ်):": "Urgent check (no delivery/return):",
 };

@@ -7,8 +7,10 @@ import {
   colourLabel,
   depositBarPct,
   parseMonitorRows,
+  silenceChip,
   sortMonitorRows,
   summarizeMonitorCounts,
+  summarizeSilenceAlerts,
   type AgentMonitorRow,
   type MonitorColour,
 } from '../lib/agentMonitor'
@@ -109,6 +111,7 @@ export default function AgentMonitorPage() {
 
   const sorted = useMemo(() => sortMonitorRows(rows), [rows])
   const counts = useMemo(() => summarizeMonitorCounts(sorted), [sorted])
+  const silenceSummary = useMemo(() => summarizeSilenceAlerts(sorted), [sorted])
   const pausedHolding = useMemo(
     () => (sorted.length > 0 ? sorted[0].paused_holding : []),
     [sorted],
@@ -153,6 +156,37 @@ export default function AgentMonitorPage() {
         </Card>
       ) : (
         <>
+          {/* Silence Alert top banner (hidden when no Urgent or Watch agents exist) */}
+          {silenceSummary.hasAny && (
+            <Banner tone={silenceSummary.urgent.length > 0 ? 'red' : 'amber'}>
+              <div className="space-y-1.5">
+                <p className="font-semibold">ရေမယူ/ဗူးမအပ် သတိပြုရန်</p>
+                {silenceSummary.urgent.length > 0 && (
+                  <ul className="space-y-1 text-xs">
+                    {silenceSummary.urgent.map((u) => (
+                      <li key={u.agent_id} className="flex flex-wrap items-center gap-1.5">
+                        <span className="h-2 w-2 shrink-0 rounded-full bg-red-500" />
+                        <Link
+                          to={`/agents/${u.agent_id}`}
+                          className="font-semibold underline decoration-current/40 underline-offset-2 hover:decoration-current"
+                        >
+                          {u.name}
+                          {u.code ? ` (${u.code})` : ''}
+                        </Link>
+                        <span className="tabular-nums">— {u.op_days_silent} ရက်</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {silenceSummary.watchCount > 0 && (
+                  <p className="text-xs font-medium tabular-nums">
+                    စောင့်ကြည့်အဆင့်: {silenceSummary.watchCount.toLocaleString('en-US')} ဦး
+                  </p>
+                )}
+              </div>
+            </Banner>
+          )}
+
           {/* Compact summary strip */}
           <Card>
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -194,6 +228,7 @@ export default function AgentMonitorPage() {
             {sorted.map((row) => {
               const expanded = expandedIds.has(row.agent_id)
               const cap = capacityChip(row.held, row.dep_bottles, row.capacity_pct)
+              const sil = silenceChip(row.silence_level, row.silence_text)
               const depPct = depositBarPct(row.held, row.dep_bottles)
               return (
                 <div
@@ -262,19 +297,37 @@ export default function AgentMonitorPage() {
                         )}
                       </div>
 
-                      {/* Separate factual deposit-capacity chip (>= 90%, outside %) */}
-                      {cap && (
-                        <div>
-                          <span
-                            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold tabular-nums ${
-                              cap.kind === 'full'
-                                ? 'border-amber-400 bg-amber-100 text-amber-950 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200'
-                                : 'border-stone-300 bg-stone-100 text-stone-800 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200'
-                            }`}
-                          >
-                            <span>{cap.title}</span>
-                            <span>{cap.ratioText}</span>
-                          </span>
+                      {/* Separate factual chips (silence + deposit capacity, strictly outside %) */}
+                      {(sil || cap) && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {sil && (
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold tabular-nums ${
+                                sil.level === 'URGENT'
+                                  ? 'border-red-400 bg-red-100 text-red-900 dark:border-red-700 dark:bg-red-950/60 dark:text-red-200'
+                                  : 'border-amber-400 bg-amber-100 text-amber-950 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200'
+                              }`}
+                            >
+                              <span
+                                className={`h-1.5 w-1.5 rounded-full ${
+                                  sil.level === 'URGENT' ? 'bg-red-500' : 'bg-amber-500'
+                                }`}
+                              />
+                              <span>{sil.text}</span>
+                            </span>
+                          )}
+                          {cap && (
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold tabular-nums ${
+                                cap.kind === 'full'
+                                  ? 'border-amber-400 bg-amber-100 text-amber-950 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200'
+                                  : 'border-stone-300 bg-stone-100 text-stone-800 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200'
+                              }`}
+                            >
+                              <span>{cap.title}</span>
+                              <span>{cap.ratioText}</span>
+                            </span>
+                          )}
                         </div>
                       )}
 
