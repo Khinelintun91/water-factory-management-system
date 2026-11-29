@@ -19,6 +19,7 @@ import {
 } from '../lib/staffDirectory'
 import { splitStandalonePayment } from '../lib/cashAllocation'
 import {
+  Banner,
   DangerButton,
   EmptyState,
   Field,
@@ -111,6 +112,7 @@ export default function PaymentsPage() {
   const [shown, setShown] = useState(200)
   const [loading, setLoading] = useState(true)
   const [msg, setMsg] = useState<string | null>(null)
+  const [saveNotice, setSaveNotice] = useState<string | null>(null)
   const [rowMsg, setRowMsg] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [confirmId, setConfirmId] = useState<string | null>(null)
@@ -275,6 +277,7 @@ export default function PaymentsPage() {
     if (busy) return
     setBusy(true)
     setMsg(null)
+    setSaveNotice(null)
     if (!agentId) {
       setMsg('ကိုယ်စားလှယ် ရွေးပါ')
       setBusy(false)
@@ -285,60 +288,48 @@ export default function PaymentsPage() {
       setBusy(false)
       return
     }
-    // Read the agent's balance FRESH so the split is computed from live
-    // numbers, not the form's possibly stale preview value. If the read
-    // fails, fall back to the preview value: the agent's resulting
-    // balance is exact either way (only the part labels could shift).
-    let freshBefore = agentBalance ?? 0
-    try {
-      const { data, error } = await supabase.rpc('agent_outstanding', {
-        p_agent: agentId,
-      })
-      if (!error && typeof data === 'number') freshBefore = data
-    } catch {
-      /* keep the preview value */
-    }
-    const split = splitStandalonePayment(amountNum, freshBefore)
-    // One typed amount, up to two rows: the debt part labelled
-    // 'old_debt', the rest 'regular' — same date, method, receiver and
-    // notes on each, exactly as the entry form's spawned rows behave.
-    const parts: { amount: number; kind: PaymentKind; label: string }[] = []
-    if (split.debtPart > 0) {
-      parts.push({ amount: split.debtPart, kind: 'old_debt', label: 'ကြွေးဟောင်း' })
-    }
-    if (split.restPart > 0) {
-      parts.push({ amount: split.restPart, kind: 'regular', label: 'ပုံမှန် ကောက်ငွေ' })
-    }
     const date = isOwner ? payDate || todayYangon() : todayYangon()
-    let savedLabel: string | null = null
-    for (const p of parts) {
-      const { error } = await supabase.from('agent_payments').insert({
-        payment_date: date,
-        agent_id: agentId,
-        amount: p.amount,
-        method,
-        kind: p.kind,
-        notes: notes.trim() || null,
-        created_by: profile?.id ?? null,
-        received_by: receivedBy || profile?.id || null,
-      })
-      if (error) {
-        // If one part already landed, say so plainly (EntriesPage
-        // partial-failure style) instead of pretending a full success.
-        setMsg(
-          savedLabel
-            ? `${savedLabel} သိမ်းပြီးပါပြီ၊ ${p.label} သိမ်း၍ မရပါ: ${friendlyError(error)}`
-            : friendlyError(error),
-        )
-        if (savedLabel) {
-          setBalanceTick((t) => t + 1)
-          await load()
-        }
-        setBusy(false)
-        return
-      }
-      savedLabel = p.label
+    // Atomic standalone payment split RPC (migration 0054): computes the
+    // live old_debt / regular split in Postgres inside one transaction and
+    // emits one OM notice + one agent receipt with the resulting balance.
+    const { data, error } = await supabase.rpc('create_standalone_payment', {
+      p_agent_id: agentId,
+      p_amount: amountNum,
+      p_method: method,
+      p_received_by: receivedBy || profile?.id || null,
+      p_notes: notes.trim() || null,
+      p_payment_date: date,
+    })
+    if (error) {
+      setMsg(friendlyError(error))
+      setBusy(false)
+      return
     }
+    const res = (data ?? {}) as {
+      amount?: number
+      debt_part?: number
+      rest_part?: number
+      new_outstanding?: number
+    }
+    const savedAmt = Number(res.amount ?? amountNum)
+    const debtPart = Number(res.debt_part ?? 0)
+    const restPart = Number(res.rest_part ?? 0)
+    const newOut = Number(res.new_outstanding ?? 0)
+    const splitSummary =
+      debtPart > 0 && restPart > 0
+        ? `ကြွေးဟောင်း ${formatMMK(debtPart)} + ပိုပေးငွေ ${formatMMK(restPart)}`
+        : debtPart > 0
+          ? `ကြွေးဟောင်း ${formatMMK(debtPart)}`
+          : `ပုံမှန် ကောက်ငွေ ${formatMMK(restPart)}`
+    const balSummary =
+      newOut > 0
+        ? `ကျန် ${formatMMK(newOut)}`
+        : newOut < 0
+          ? `ကျန် 0 ကျပ် (ပိုပေးထားငွေ ${formatMMK(-newOut)})`
+          : 'ကျန် 0 ကျပ်'
+    setSaveNotice(
+      `သိမ်းပြီးပါပြီ — ${agentName(agentId)} · ${formatMMK(savedAmt)} (${splitSummary}) · ${balSummary}`,
+    )
     setAmount('')
     setReceivedBy('')
     setNotes('')
@@ -632,6 +623,19 @@ export default function PaymentsPage() {
             : 'ကိုယ်စားလှယ်များထံမှ ကြွေးကောက် လက်ခံငွေ မှတ်ရန်'
         }
       />
+
+      {canWrite && saveNotice && (
+        <Banner
+          tone="brand"
+          action={
+            <SecondaryButton size="sm" onClick={() => setSaveNotice(null)} className="shrink-0">
+              ပိတ်မည်
+            </SecondaryButton>
+          }
+        >
+          {saveNotice}
+        </Banner>
+      )}
 
       {canWrite && (
         <form onSubmit={onAdd} className={`${cardCls} space-y-3 p-4 lg:p-5`}>

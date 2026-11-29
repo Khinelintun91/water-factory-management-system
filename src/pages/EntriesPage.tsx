@@ -4,12 +4,14 @@ import { supabase } from '../lib/supabase'
 import { friendlyError } from '../lib/friendlyError'
 import { fetchAll } from '../lib/fetchAll'
 import {
-  count as queueCount,
+  dismissBlockedItem,
   enqueue,
+  flushQueueWithRpc,
   isNetworkError,
+  markItemPending,
   peekAll,
-  removeAt,
   type EntryInsert,
+  type QueuedEntry,
 } from '../lib/offlineQueue'
 import {
   formatMMK,
@@ -152,10 +154,21 @@ export default function EntriesPage() {
   const [entryDate, setEntryDate] = useState(todayYangon())
 
   // Offline queue (lib/offlineQueue): entries saved while unreachable.
-  const [queued, setQueued] = useState(() => queueCount())
-  const [droppedStale, setDroppedStale] = useState(0)
+  // Items rejected by server rules stay marked 'blocked' until retried or
+  // explicitly dismissed by the user — never silently dropped.
+  const [queuedItems, setQueuedItems] = useState<QueuedEntry[]>(() => peekAll())
+  const [confirmDismissId, setConfirmDismissId] = useState<string | null>(null)
+  const [saveNotice, setSaveNotice] = useState<string | null>(null)
   const [flushing, setFlushing] = useState(false)
   const flushingRef = useRef(false)
+  const pendingItems = useMemo(
+    () => queuedItems.filter((q) => q.status === 'pending'),
+    [queuedItems],
+  )
+  const blockedItems = useMemo(
+    () => queuedItems.filter((q) => q.status === 'blocked'),
+    [queuedItems],
+  )
 
   // Same-day edit form (one row at a time). Agent is never editable
   // (enforced in UI and by entries_agent_immutable trigger in 0048).
@@ -240,53 +253,38 @@ export default function EntriesPage() {
     }
   }, [agentId, balanceTick])
 
-  // Flush queued entries in order. An entry rejected by the DB same-day
-  // insert guard (queued before midnight, flushed after) can NEVER succeed,
-  // so it is dropped and counted instead of blocking everything queued
-  // behind it forever; the dropped count surfaces as a persistent warning
-  // below. Any other failure stops the flush so nothing is skipped over a
-  // server-rule error. Returns the first blocking error message, or null.
-  const flushQueue = useCallback(async (): Promise<string | null> => {
-    if (flushingRef.current) return null
-    if (peekAll().length === 0) {
-      setQueued(0)
-      return null
+  // Replay queued entries in FIFO order through create_entry_with_payment.
+  // Items rejected by a server rule (e.g. same_day_only after midnight,
+  // agent_inactive, month_locked) are NEVER dropped: flushQueueWithRpc marks
+  // them status='blocked' with the translated Burmese reason so the user can
+  // inspect, retry, or explicitly dismiss them.
+  const flushQueue = useCallback(async (retryBlocked = false): Promise<void> => {
+    if (flushingRef.current) return
+    const current = peekAll()
+    const hasWork = retryBlocked
+      ? current.length > 0
+      : current.some((item) => item.status === 'pending')
+    if (!hasWork) {
+      setQueuedItems(current)
+      return
     }
     flushingRef.current = true
     setFlushing(true)
-    let firstError: string | null = null
-    let dropped = 0
-    const resolved: number[] = [] // indices sent or dropped; removed after
-    const items = peekAll()
-    for (let i = 0; i < items.length; i++) {
-      let failure: string | null = null
-      try {
-        const { error } = await supabase.from('daily_entries').insert(items[i].payload)
-        if (error) failure = error.message
-      } catch (err) {
-        failure = err instanceof Error ? err.message : String(err)
-      }
-      if (failure === null) {
-        resolved.push(i)
-      } else if (failure.includes('same_day_only')) {
-        // Stale: its Yangon day has passed; the guard will never accept it.
-        resolved.push(i)
-        dropped += 1
-      } else {
-        firstError = failure
-        break
-      }
-    }
-    if (resolved.length > 0) {
-      // Remove from the end backwards so earlier indices stay valid.
-      for (const i of [...resolved].sort((a, b) => b - a)) removeAt(i)
+    const res = await flushQueueWithRpc(
+      async (args) => {
+        const { error } = await supabase.rpc('create_entry_with_payment', args)
+        return { error }
+      },
+      friendlyError,
+      { retryBlocked },
+    )
+    setQueuedItems(peekAll())
+    if (res.sent > 0) {
+      setBalanceTick((t) => t + 1)
       await load()
     }
-    if (dropped > 0) setDroppedStale((n) => n + dropped)
-    setQueued(queueCount())
     flushingRef.current = false
     setFlushing(false)
-    return firstError
   }, [load])
 
   // Auto-flush on mount and whenever the connection comes back.
@@ -366,11 +364,12 @@ export default function EntriesPage() {
     if (busy) return
     setBusy(true)
     setMsg(null)
-    // unit_price and amount are computed by the server — do not send them.
-    // In bottle-only mode delivered_qty and amount_collected are forced to 0
-    // and no payments are spawned; in delivery mode the payload carries the
-    // FULL cash figure for the offline queue while the online insert writes
-    // toToday on the entry and spawns linked payments for the remainder.
+    setSaveNotice(null)
+    // In bottle-only mode delivered_qty and amount_collected are forced to 0;
+    // in delivery mode amount_collected holds the FULL visit cash and the
+    // atomic RPC create_entry_with_payment (migration 0054) computes today's
+    // charge from the authoritative agent unit_price and splits today ->
+    // old_debt -> overpayment inside a single Postgres transaction.
     const payload: EntryInsert = buildEntryPayload({
       mode,
       entryDate: isOwner ? entryDate || todayYangon() : todayYangon(),
@@ -382,82 +381,41 @@ export default function EntriesPage() {
       createdBy: profile?.id ?? null,
       receivedBy: receivedBy || profile?.id || null,
     })
+    const queueMeta = {
+      agent_name: selectedAgent?.name,
+      unit_price: price,
+    }
     // Offline right now: queue the exact payload instead of losing the form.
     if (!navigator.onLine) {
-      enqueue(payload)
+      enqueue(payload, queueMeta)
       afterQueued()
       return
     }
 
-    if (isBottleOnly) {
-      let failure: unknown = null
-      try {
-        const { error } = await supabase.from('daily_entries').insert(payload)
-        failure = error
-      } catch (err) {
-        failure = err
-      }
-      if (failure) {
-        if (isNetworkError(failure)) {
-          enqueue(payload)
-          afterQueued()
-          return
-        }
-        setMsg(friendlyError(failure))
-        setConfirming(false)
-        setBusy(false)
-        return
-      }
-      setMode('delivery')
-      setDelivered('')
-      setReturned('')
-      setCash('')
-      setCashTouched(false)
-      setReceivedBy('')
-      setNotes('')
-      setEntryDate(todayYangon())
-      setConfirming(false)
-      setBalanceTick((t) => t + 1)
-      await load()
-      setBusy(false)
-      return
-    }
-
-    // Read the agent's balance FRESH so the split is computed from live
-    // numbers, not the form's possibly stale preview value. If the read
-    // fails, fall back to the preview value: the agent's resulting
-    // balance is exact either way (only the part labels could shift).
-    let freshBefore = outstandingBefore
-    try {
-      const { data, error } = await supabase.rpc('agent_outstanding', {
-        p_agent: agentId,
-      })
-      if (!error && typeof data === 'number') freshBefore = data
-    } catch {
-      /* keep the preview value */
-    }
-    const split = allocateCash(cashNum, due, freshBefore)
     let failure: unknown = null
-    let newEntryId: string | null = null
+    let rpcData: unknown = null
     try {
-      // .select('id') reads the new row's id back (the row is always
-      // visible to its creator under the 0046 select policy) so the
-      // spawned payments below can link to this entry (0047).
-      const { data, error } = await supabase
-        .from('daily_entries')
-        .insert({ ...payload, amount_collected: split.toToday })
-        .select('id')
-        .single()
+      const { data, error } = await supabase.rpc('create_entry_with_payment', {
+        p_agent_id: payload.agent_id,
+        p_delivered_qty: payload.delivered_qty,
+        p_returned_qty: payload.returned_qty,
+        p_unit_price: price,
+        p_total_cash: payload.amount_collected,
+        p_received_by: payload.received_by ?? null,
+        p_notes: payload.notes,
+        p_entry_date: payload.entry_date,
+      })
       failure = error
-      if (!error) newEntryId = (data as { id: string } | null)?.id ?? null
+      rpcData = data
     } catch (err) {
       failure = err
     }
+
     if (failure) {
       // Connection dropped mid-save: queue the FULL-cash payload, same
-      // as the offline path — nothing was stored, so nothing is lost.
+      // as the offline path — nothing was stored on the server.
       if (isNetworkError(failure)) {
-        enqueue(payload)
+        enqueue(payload, queueMeta)
         afterQueued()
         return
       }
@@ -466,60 +424,38 @@ export default function EntriesPage() {
       setBusy(false)
       return
     }
-    // Entry saved. The rest of the visit's cash lands as linked payment
-    // rows for the same agent and day: the old-debt part as kind
-    // 'old_debt', any overpayment as kind 'regular'. Both carry
-    // source_entry_id (0047), so deleting the entry cascades them away
-    // and editing the entry can find and rewrite them. They are real
-    // agent_payments rows, so the usual payment notifications fire for
-    // them exactly as they did for the old flow's spawned row. If one
-    // of these writes fails, say so plainly (entry kept, that part
-    // missing) in the AgentsPage partial-failure style instead of
-    // pretending a full success.
-    const spawns: { amount: number; kind: 'old_debt' | 'regular'; notes: string; label: string }[] = []
-    if (split.toOld > 0) {
-      spawns.push({
-        amount: split.toOld,
-        kind: 'old_debt',
-        notes: 'ရေပို့မှတ်တမ်းနှင့်အတူ ပေးချေသည်',
-        label: 'ကြွေးကောက်ငွေ',
-      })
+
+    const res = (rpcData ?? {}) as {
+      charge_today?: number
+      paid_today?: number
+      paid_old_debt?: number
+      overpayment?: number
+      new_outstanding?: number
     }
-    if (split.advance > 0) {
-      spawns.push({
-        amount: split.advance,
-        kind: 'regular',
-        notes: 'ရေပို့မှတ်တမ်းနှင့်အတူ ပိုပေးငွေ',
-        label: 'ပိုပေးငွေ',
-      })
+    const label = selectedAgent?.name ?? agentName(payload.agent_id)
+    if (isBottleOnly) {
+      setSaveNotice(`သိမ်းပြီးပါပြီ — ${label} · ဗူးခွံသီးသန့် ပြန် ${returnedQty} ဗူး`)
+    } else {
+      const chargeToday = Number(res.charge_today ?? due)
+      const paidOld = Number(res.paid_old_debt ?? 0)
+      const overpay = Number(res.overpayment ?? 0)
+      const newOut = Number(res.new_outstanding ?? 0)
+      const parts: string[] = [
+        `ယနေ့ကျသင့်ငွေ ${formatMMK(chargeToday)}`,
+        `လက်ခံငွေ ${formatMMK(cashNum)}`,
+      ]
+      if (paidOld > 0) parts.push(`ကြွေးဟောင်း ${formatMMK(paidOld)} ဆပ်`)
+      if (overpay > 0) parts.push(`ကြိုတင်ငွေ ${formatMMK(overpay)}`)
+      parts.push(
+        newOut > 0
+          ? `ကျန် ${formatMMK(newOut)}`
+          : newOut < 0
+            ? `ကျန် 0 ကျပ် (ပိုပေးထားငွေ ${formatMMK(-newOut)})`
+            : 'ကျန် 0 ကျပ်',
+      )
+      setSaveNotice(`သိမ်းပြီးပါပြီ — ${label} · ${parts.join(' · ')}`)
     }
-    let partialMsg: string | null = null
-    for (const s of spawns) {
-      let pFailure: unknown = null
-      try {
-        const { error } = await supabase.from('agent_payments').insert({
-          payment_date: payload.entry_date,
-          agent_id: agentId,
-          agent_name: selectedAgent?.name ?? null,
-          amount: s.amount,
-          method: 'cash',
-          kind: s.kind,
-          notes: s.notes,
-          created_by: profile?.id ?? null,
-          // Same visit, same hands: this cash was received by the same
-          // person as the entry's own cash.
-          received_by: receivedBy || profile?.id || null,
-          source_entry_id: newEntryId,
-        })
-        pFailure = error
-      } catch (err) {
-        pFailure = err
-      }
-      if (pFailure) {
-        partialMsg = `ရေပို့မှတ်တမ် သိမ်းပြီးပါပြီ၊ ${s.label} သိမ်း၍ မရပါ: ${friendlyError(pFailure)}`
-        break
-      }
-    }
+
     setMode('delivery')
     setDelivered('')
     setReturned('')
@@ -531,16 +467,12 @@ export default function EntriesPage() {
     setConfirming(false)
     setBalanceTick((t) => t + 1)
     await load()
-    if (partialMsg) setMsg(partialMsg)
     setBusy(false)
   }
 
   // Shared tail for "saved to the offline queue": clear the form and tell
-  // the user it will upload itself when the connection returns. The
-  // queued payload carries the visit's FULL cash as the entry's
-  // amount_collected (the queue holds entry payloads only and never
-  // spawns payments), so a replayed entry keeps the whole amount on the
-  // entry itself — the agent's balance stays exact, just unsplit.
+  // the user it will replay atomically through create_entry_with_payment
+  // when the connection returns.
   function afterQueued() {
     setMode('delivery')
     setDelivered('')
@@ -551,7 +483,7 @@ export default function EntriesPage() {
     setNotes('')
     setEntryDate(todayYangon())
     setConfirming(false)
-    setQueued(queueCount())
+    setQueuedItems(peekAll())
     setMsg('အင်တာနက် မရှိသေးလို့ သိမ်းထားပါတယ် — ပြန်ချိတ်ရင် အလိုအလျောက် တင်ပေးပါမယ်')
     setBusy(false)
   }
@@ -934,16 +866,28 @@ export default function EntriesPage() {
         }
       />
 
-      {canWrite && queued > 0 && (
+      {canWrite && saveNotice && (
+        <Banner
+          tone="brand"
+          action={
+            <SecondaryButton size="sm" onClick={() => setSaveNotice(null)} className="shrink-0">
+              ပိတ်မည်
+            </SecondaryButton>
+          }
+        >
+          {saveNotice}
+        </Banner>
+      )}
+
+      {canWrite && pendingItems.length > 0 && (
         <Banner
           tone="amber"
           action={
             <PrimaryButton
               size="sm"
               disabled={flushing}
-              onClick={async () => {
-                const err = await flushQueue()
-                if (err) setMsg(friendlyError(err))
+              onClick={() => {
+                void flushQueue()
               }}
               className="shrink-0"
             >
@@ -951,14 +895,96 @@ export default function EntriesPage() {
             </PrimaryButton>
           }
         >
-          ⏳ တင်ရန် စောင့်နေသော မှတ်တမ်း {queued} ခု
+          ⏳ တင်ရန် စောင့်နေသော မှတ်တမ်း {pendingItems.length} ခု
         </Banner>
       )}
 
-      {canWrite && droppedStale > 0 && (
-        <Banner tone="red">
-          ⚠️ ရက်ကျော်သွားလို့ တင်လို့ မရတော့သော မှတ်တမ်း {droppedStale} ခု ရှိပါတယ် — စီမံသူကို အကြောင်းကြားပါ
-        </Banner>
+      {canWrite && blockedItems.length > 0 && (
+        <section
+          role="alert"
+          className="space-y-3 rounded-2xl border border-red-300 bg-red-50/90 p-4 dark:border-red-800 dark:bg-red-950/30"
+        >
+          <div className="space-y-0.5">
+            <div className="text-sm font-bold text-red-700 dark:text-red-300">
+              ⚠️ မတင်နိုင်သေးသော မှတ်တမ်း {blockedItems.length} ခု
+            </div>
+            <p className="text-xs text-red-700/90 dark:text-red-300/90">
+              ဆာဗာ စည်းမျဉ်းကြောင့် ရပ်ထားသော မှတ်တမ်းများ ဖြစ်ပါတယ် — အလိုအလျောက် မဖျက်ပါ။ ပြန်စမ်းနိုင်သည် သို့မဟုတ် ကိုယ်တိုင် ဖယ်ရှားနိုင်ပါတယ်
+            </p>
+          </div>
+          <ul className="space-y-2.5">
+            {blockedItems.map((item) => {
+              const p = item.payload
+              const isBottleOnlyQueued = p.delivered_qty === 0
+              const itemAgent = item.agent_name || agentName(p.agent_id)
+              return (
+                <li
+                  key={item.id}
+                  className="space-y-2 rounded-xl border border-red-200 bg-white p-3 text-sm dark:border-red-900/70 dark:bg-neutral-900"
+                >
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <span className="font-semibold">{itemAgent}</span>
+                    <span className="text-xs text-stone-500 tabular-nums dark:text-neutral-400">
+                      {p.entry_date}
+                    </span>
+                  </div>
+                  <div className="text-xs text-stone-700 tabular-nums dark:text-neutral-300">
+                    {isBottleOnlyQueued
+                      ? `ဗူးခွံသီးသန့် · ပြန် ${p.returned_qty} ဗူး`
+                      : `ပို့ ${p.delivered_qty} ဗူး · ပြန် ${p.returned_qty} ဗူး · လက်ခံငွေ ${formatMMK(p.amount_collected)}`}
+                  </div>
+                  {item.blocked_reason && (
+                    <p className="text-xs font-medium text-red-600 dark:text-red-400">
+                      အကြောင်းရင်း: {item.blocked_reason}
+                    </p>
+                  )}
+                  {confirmDismissId === item.id ? (
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <DangerButton
+                        size="sm"
+                        disabled={flushing}
+                        onClick={() => {
+                          dismissBlockedItem(item.id)
+                          setConfirmDismissId(null)
+                          setQueuedItems(peekAll())
+                        }}
+                      >
+                        သေချာပါတယ်, ဖယ်ရှားမည်
+                      </DangerButton>
+                      <SecondaryButton
+                        size="sm"
+                        onClick={() => setConfirmDismissId(null)}
+                      >
+                        မဖယ်ရှားတော့ပါ
+                      </SecondaryButton>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <PrimaryButton
+                        size="sm"
+                        disabled={flushing}
+                        onClick={() => {
+                          markItemPending(item.id)
+                          setQueuedItems(peekAll())
+                          void flushQueue()
+                        }}
+                      >
+                        ထပ်စမ်းမည်
+                      </PrimaryButton>
+                      <SecondaryButton
+                        size="sm"
+                        disabled={flushing}
+                        onClick={() => setConfirmDismissId(item.id)}
+                      >
+                        ဖယ်ရှားမည်
+                      </SecondaryButton>
+                    </div>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        </section>
       )}
 
       {canWrite && (
