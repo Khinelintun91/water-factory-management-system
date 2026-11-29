@@ -77,6 +77,12 @@ const PATHS: Record<string, ReactNode> = {
       <path d="M8.9 13.5h6.2" />
     </>
   ),
+  '/agent-monitor': (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M7.2 13h2.4l1.5-3.2 2 5.4 1.5-2.2h2.2" />
+    </>
+  ),
   '/expenses': (
     <>
       <path d="M6 3h12v17.2l-2-1.2-2 1.2-2-1.2-2 1.2-2-1.2-2 1.2z" />

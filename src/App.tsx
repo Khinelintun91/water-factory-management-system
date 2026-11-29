@@ -12,6 +12,7 @@ import EntriesPage from './pages/EntriesPage'
 import PaymentsPage from './pages/PaymentsPage'
 import CollectionsPage from './pages/CollectionsPage'
 import InventoryPage from './pages/InventoryPage'
+import AgentMonitorPage from './pages/AgentMonitorPage'
 import ExpensesPage from './pages/ExpensesPage'
 import HistoryPage from './pages/HistoryPage'
 import UsersPage from './pages/UsersPage'
@@ -57,6 +58,7 @@ const NAV: { to: string; label: string; agentLabel?: string; roles: string[] }[]
   { to: '/agents', label: 'ကိုယ်စားလှယ်များ', roles: ['owner', 'manager', 'staff'] },
   { to: '/collections', label: 'ကောက်ခံမှုနှင့် ကြွေးစာရင်း', roles: ['owner', 'manager'] },
   { to: '/inventory', label: 'ဗူးလက်ကျန်', roles: ['owner', 'manager'] },
+  { to: '/agent-monitor', label: 'ဗူးစောင့်ကြည့်', roles: ['owner', 'manager'] },
   { to: '/expenses', label: 'အသုံးစရိတ်များ', roles: ['owner', 'manager'] },
   { to: '/payroll', label: 'လစာ', roles: ['owner', 'manager'] },
   { to: '/reports', label: 'အစီရင်ခံစာ', roles: ['owner', 'manager'] },
@@ -320,6 +322,14 @@ export default function App() {
               element={
                 <Guard roles={['owner', 'manager']}>
                   <InventoryPage />
+                </Guard>
+              }
+            />
+            <Route
+              path="/agent-monitor"
+              element={
+                <Guard roles={['owner', 'manager']}>
+                  <AgentMonitorPage />
                 </Guard>
               }
             />
