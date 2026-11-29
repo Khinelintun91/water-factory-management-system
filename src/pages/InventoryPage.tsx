@@ -13,6 +13,7 @@ import {
   previewOpeningFleet,
   summarizePausedHolding,
 } from '../lib/bottleCount'
+import { parseMonitorRows, summarizeMonitorCounts } from '../lib/agentMonitor'
 import {
   fmtDateTime12,
   isTodayYangon,
@@ -66,6 +67,10 @@ export default function InventoryPage() {
   const [events, setEvents] = useState<FleetEvent[]>([])
   const [counts, setCounts] = useState<BottleCount[]>([])
   const [agentNames, setAgentNames] = useState<Map<string, string>>(new Map())
+  const [monitorCounts, setMonitorCounts] = useState<{ red: number; yellow: number }>({
+    red: 0,
+    yellow: 0,
+  })
   const [loading, setLoading] = useState(true)
   const [msg, setMsg] = useState<string | null>(null)
   const [okMsg, setOkMsg] = useState<string | null>(null)
@@ -100,7 +105,7 @@ export default function InventoryPage() {
     setLoading(true)
     setMsg(null)
     try {
-      const [sumRes, evRows, cntRows, agRes] = await Promise.all([
+      const [sumRes, evRows, cntRows, agRes, monRes] = await Promise.all([
         supabase.rpc('bottle_stock_summary'),
         fetchAll<FleetEvent>((from, to) =>
           supabase
@@ -119,6 +124,7 @@ export default function InventoryPage() {
             .range(from, to),
         ),
         supabase.from('agents').select('id, name'),
+        supabase.rpc('agent_bottle_monitor'),
       ])
       if (sumRes.error) throw new Error(sumRes.error.message)
       const row = Array.isArray(sumRes.data)
@@ -132,6 +138,10 @@ export default function InventoryPage() {
           ((agRes.data ?? []) as { id: string; name: string }[]).map((a) => [a.id, a.name]),
         ),
       )
+      if (!monRes.error) {
+        const mc = summarizeMonitorCounts(parseMonitorRows(monRes.data))
+        setMonitorCounts({ red: mc.red, yellow: mc.yellow })
+      }
     } catch (err) {
       setMsg(friendlyError(err))
     }
@@ -479,6 +489,27 @@ export default function InventoryPage() {
               tone={summary.at_factory < 0 ? 'danger' : 'default'}
             />
           </div>
+
+          {/* Compact Agent Monitor bridge row (pills shown only when red + yellow > 0) */}
+          <Link
+            to="/agent-monitor"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-stone-200/90 bg-white px-4 py-3 text-sm font-medium text-brand-700 shadow-sm transition hover:bg-stone-50 active:scale-[0.99] dark:border-neutral-800 dark:bg-neutral-900 dark:text-brand-300 dark:hover:bg-neutral-800/80"
+          >
+            <span>ကိုယ်စားလှယ် ဗူးစောင့်ကြည့်ရန် →</span>
+            {monitorCounts.red + monitorCounts.yellow > 0 && (
+              <span className="flex items-center gap-1.5 text-xs font-semibold tabular-nums">
+                <span className="inline-flex items-center gap-1 rounded-full bg-red-100 px-2 py-0.5 text-red-800 dark:bg-red-950/60 dark:text-red-200">
+                  <span className="h-2 w-2 rounded-full bg-red-500" />
+                  {monitorCounts.red}
+                </span>
+                <span className="text-stone-400">·</span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200">
+                  <span className="h-2 w-2 rounded-full bg-amber-500" />
+                  {monitorCounts.yellow}
+                </span>
+              </span>
+            )}
+          </Link>
 
           {/* Row 2: Honest Filled/Empty snapshot card + blind count button */}
           <Card tone={summary.counts_stale ? 'amber' : 'default'}>

@@ -1,0 +1,209 @@
+/**
+ * Pure client helpers for Agent Monitor v1 (migration 0056).
+ *
+ * All heavy bottle-leak math runs server-side in `public.agent_bottle_monitor()`.
+ * This module handles row normalization, urgency sorting, traffic-light labels,
+ * deposit-capacity chip formatting, and summary counts.
+ */
+
+export type MonitorColour = 'RED' | 'YELLOW' | 'GREEN' | 'GREY'
+
+export interface MonitorWeek {
+  date: string
+  pct: number | null
+  colour: MonitorColour
+}
+
+export interface PausedHolder {
+  id: string
+  code: string | null
+  name: string
+  held: number
+}
+
+export interface AgentMonitorRow {
+  agent_id: string
+  code: string | null
+  name: string
+  active: boolean
+  first_entry_date: string | null
+  age_days: number | null
+  held: number
+  dep_bottles: number
+  capacity_pct: number | null
+  d_28: number
+  h_floor: number | null
+  s_drift: number | null
+  s_float: number | null
+  s_quiet: number | null
+  eff_pct: number | null
+  colour: MonitorColour
+  driver: string
+  days_quiet: number | null
+  last_return_date: string | null
+  clean_buckets: number
+  weeks: MonitorWeek[]
+  paused_holding: PausedHolder[]
+  total_delivered: number
+  total_returned: number
+}
+
+const COLOUR_RANK: Record<MonitorColour, number> = {
+  RED: 0,
+  YELLOW: 1,
+  GREY: 2,
+  GREEN: 3,
+}
+
+export const COLOUR_LABELS: Record<MonitorColour, string> = {
+  RED: 'အမြန်စစ်ဆေးရန်',
+  YELLOW: 'စောင့်ကြည့်ရန်',
+  GREEN: 'ပုံမှန်',
+  GREY: 'စုဆောင်းနေဆဲ',
+}
+
+export function colourLabel(colour: MonitorColour): string {
+  return COLOUR_LABELS[colour]
+}
+
+/**
+ * Urgency sort: RED (eff asc) → YELLOW (eff asc) → GREY → GREEN (eff asc),
+ * with deterministic code/name tiebreak.
+ */
+export function sortMonitorRows(rows: readonly AgentMonitorRow[]): AgentMonitorRow[] {
+  return [...rows].sort((a, b) => {
+    const rDiff = COLOUR_RANK[a.colour] - COLOUR_RANK[b.colour]
+    if (rDiff !== 0) return rDiff
+    if (a.colour !== 'GREY') {
+      const aPct = a.eff_pct ?? 101
+      const bPct = b.eff_pct ?? 101
+      if (aPct !== bPct) return aPct - bPct
+    }
+    const aCode = a.code ?? ''
+    const bCode = b.code ?? ''
+    if (aCode !== bCode) return aCode.localeCompare(bCode)
+    return a.name.localeCompare(b.name)
+  })
+}
+
+export interface CapacityChipInfo {
+  kind: 'full' | 'near'
+  title: string
+  ratioText: string
+}
+
+/**
+ * Separate factual deposit-capacity chip (never part of BottleHealth%).
+ * Triggered when dep_bottles > 0 and capacity_pct >= 0.90.
+ */
+export function capacityChip(
+  held: number,
+  depBottles: number,
+  capacityPct: number | null,
+): CapacityChipInfo | null {
+  if (depBottles <= 0 || capacityPct === null || !Number.isFinite(capacityPct)) return null
+  if (capacityPct < 0.9) return null
+  const ratioText = `(${held.toLocaleString('en-US')}/${depBottles.toLocaleString('en-US')})`
+  if (capacityPct >= 1) {
+    return { kind: 'full', title: 'အပေါင်ပြည့်နေ', ratioText }
+  }
+  return { kind: 'near', title: 'အပေါင်နီးနေ', ratioText }
+}
+
+export interface MonitorSummaryCounts {
+  red: number
+  yellow: number
+  green: number
+  grey: number
+  totalHeld: number
+}
+
+export function summarizeMonitorCounts(rows: readonly AgentMonitorRow[]): MonitorSummaryCounts {
+  let red = 0
+  let yellow = 0
+  let green = 0
+  let grey = 0
+  let totalHeld = 0
+  for (const r of rows) {
+    if (r.colour === 'RED') red += 1
+    else if (r.colour === 'YELLOW') yellow += 1
+    else if (r.colour === 'GREEN') green += 1
+    else grey += 1
+    totalHeld += r.held
+  }
+  return { red, yellow, green, grey, totalHeld }
+}
+
+/** Clamped 0..100 integer percentage for GREY factual card deposit bar. */
+export function depositBarPct(held: number, depBottles: number): number {
+  if (depBottles <= 0 || held <= 0) return 0
+  return Math.max(0, Math.min(100, Math.round((held / depBottles) * 100)))
+}
+
+function asNullableNumber(v: unknown): number | null {
+  if (v === null || v === undefined || v === '') return null
+  const n = Number(v)
+  return Number.isFinite(n) ? n : null
+}
+
+function asInt(v: unknown): number {
+  const n = Number(v)
+  return Number.isFinite(n) ? Math.trunc(n) : 0
+}
+
+function asColour(v: unknown): MonitorColour {
+  if (v === 'RED' || v === 'YELLOW' || v === 'GREEN' || v === 'GREY') return v
+  return 'GREY'
+}
+
+export function parseMonitorRows(raw: unknown): AgentMonitorRow[] {
+  if (!Array.isArray(raw)) return []
+  return raw.map((item) => {
+    const r = (item ?? {}) as Record<string, unknown>
+    const rawWeeks = Array.isArray(r.weeks) ? r.weeks : []
+    const weeks: MonitorWeek[] = rawWeeks.map((w) => {
+      const ww = (w ?? {}) as Record<string, unknown>
+      return {
+        date: typeof ww.date === 'string' ? ww.date : '',
+        pct: asNullableNumber(ww.pct),
+        colour: asColour(ww.colour),
+      }
+    })
+    const rawPaused = Array.isArray(r.paused_holding) ? r.paused_holding : []
+    const paused_holding: PausedHolder[] = rawPaused.map((p) => {
+      const pp = (p ?? {}) as Record<string, unknown>
+      return {
+        id: String(pp.id ?? ''),
+        code: typeof pp.code === 'string' ? pp.code : null,
+        name: String(pp.name ?? ''),
+        held: asInt(pp.held),
+      }
+    })
+    return {
+      agent_id: String(r.agent_id ?? ''),
+      code: typeof r.code === 'string' ? r.code : null,
+      name: String(r.name ?? ''),
+      active: Boolean(r.active),
+      first_entry_date: typeof r.first_entry_date === 'string' ? r.first_entry_date : null,
+      age_days: asNullableNumber(r.age_days),
+      held: asInt(r.held),
+      dep_bottles: asInt(r.dep_bottles),
+      capacity_pct: asNullableNumber(r.capacity_pct),
+      d_28: asInt(r.d_28),
+      h_floor: asNullableNumber(r.h_floor),
+      s_drift: asNullableNumber(r.s_drift),
+      s_float: asNullableNumber(r.s_float),
+      s_quiet: asNullableNumber(r.s_quiet),
+      eff_pct: asNullableNumber(r.eff_pct),
+      colour: asColour(r.colour),
+      driver: typeof r.driver === 'string' ? r.driver : '',
+      days_quiet: asNullableNumber(r.days_quiet),
+      last_return_date: typeof r.last_return_date === 'string' ? r.last_return_date : null,
+      clean_buckets: asInt(r.clean_buckets),
+      weeks,
+      paused_holding,
+      total_delivered: asInt(r.total_delivered),
+      total_returned: asInt(r.total_returned),
+    }
+  })
+}

@@ -176,6 +176,7 @@ export function friendlyError(err: unknown): string {
   // rejections, and PostgREST row-level-security violations.
   if (
     msg.includes('pin_change_owner_only') ||
+    msg.includes('not_authorized') ||
     msg.includes('forbidden') ||
     msg.includes('owner_only') ||
     msg.includes('owner_manager_only') ||
