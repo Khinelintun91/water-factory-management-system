@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { supabase } from '../lib/supabase'
 import { friendlyError } from '../lib/friendlyError'
+import { formatMoneyInput, parseMoneyDigits } from '../lib/moneyInput'
 import { formatMMK, type DamageItem } from '../lib/types'
 import {
   Card,
@@ -141,8 +142,8 @@ export default function DamageItemsPage() {
             </Field>
             <Field label="ဈေးနှုန်း (ကျပ်)">
               <input
-                value={price}
-                onChange={(e) => setPrice(e.target.value.replace(/\D/g, ''))}
+                value={formatMoneyInput(price)}
+                onChange={(e) => setPrice(parseMoneyDigits(e.target.value))}
                 inputMode="numeric"
                 required
                 className={inputCls}
@@ -194,8 +195,8 @@ export default function DamageItemsPage() {
                       </Field>
                       <Field label="ဈေးနှုန်း (ကျပ်)">
                         <input
-                          value={editPrice}
-                          onChange={(e) => setEditPrice(e.target.value.replace(/\D/g, ''))}
+                          value={formatMoneyInput(editPrice)}
+                          onChange={(e) => setEditPrice(parseMoneyDigits(e.target.value))}
                           inputMode="numeric"
                           required
                           className={inputCls}

@@ -94,10 +94,10 @@ values ((now() at time zone 'Asia/Yangon')::date,
 
 -- Create and delete a temporary entry today so audit_log has a same-day delete,
 -- and edit the first entry's notes so audit_log has a same-day update.
-insert into daily_entries (id, agent_id, delivered_qty, returned_qty, amount_collected, received_by)
+insert into daily_entries (id, agent_id, delivered_qty, returned_qty, amount_collected, received_by, change_reason)
 values ('e6000000-0000-4000-8000-000000000002',
         'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 1, 0, 0,
-        '33333333-3333-4333-8333-333333333333');
+        '33333333-3333-4333-8333-333333333333', 'temp test delete');
 delete from daily_entries where id = 'e6000000-0000-4000-8000-000000000002';
 
 update daily_entries

@@ -46,7 +46,8 @@ select testkit.assert_error('same_day_only',
 insert into expenses (id, category_id, title, amount)
 values ('e0000000-0000-4000-8000-000000000101',
         'dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'Today expense', 700);
-update expenses set amount = 800 where id = 'e0000000-0000-4000-8000-000000000101';
+update expenses set amount = 800, change_reason = 'same-day test'
+ where id = 'e0000000-0000-4000-8000-000000000101';
 delete from expenses where id = 'e0000000-0000-4000-8000-000000000101';
 
 rollback;

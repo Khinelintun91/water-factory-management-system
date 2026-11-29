@@ -158,6 +158,10 @@ export function friendlyError(err: unknown): string {
     return 'လက်ခံရရှိငွေ ပမာဏ မှန်ကန်စွာ ထည့်ပါ'
   if (msg.includes('invalid_amount'))
     return 'ပမာဏ မှန်ကန်စွာ ထည့်ပါ'
+  if (msg.includes('expenses_amount_positive'))
+    return 'ပမာဏ 0 ထက် ကြီးရပါမယ်'
+  if (msg.includes('agent_payments_method_check'))
+    return 'ငွေပေးချေမှု နည်းလမ်း မမှန်ပါ — ငွေသား / KBZPay / WavePay / ဘဏ် ရွေးပါ'
   if (msg.includes('invalid_receiver'))
     return 'လက်ခံသူ ရွေးချယ်မှု မမှန်ပါ — ဝန်ထမ်း/စီမံသူ အကောင့် ရွေးပါ'
 

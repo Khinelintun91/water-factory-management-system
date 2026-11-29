@@ -80,6 +80,8 @@ begin
    where id = 'e1000000-0000-4000-8000-000000000003';
   get diagnostics n = row_count;
   if n <> 1 then raise exception 'ASSERT FAILED: staff B could not update own entry (% rows)', n; end if;
+  update agent_payments set change_reason = 'own cleanup'
+   where id = 'e1000000-0000-4000-8000-000000000004';
   delete from agent_payments
    where id = 'e1000000-0000-4000-8000-000000000004';
   get diagnostics n = row_count;
@@ -95,6 +97,8 @@ begin
    where id = 'e1000000-0000-4000-8000-000000000001';
   get diagnostics n = row_count;
   if n <> 1 then raise exception 'ASSERT FAILED: manager could not update staff A entry (% rows)', n; end if;
+  update agent_payments set change_reason = 'manager cleanup'
+   where id = 'e1000000-0000-4000-8000-000000000002';
   delete from agent_payments
    where id = 'e1000000-0000-4000-8000-000000000002';
   get diagnostics n = row_count;
@@ -106,7 +110,7 @@ select set_config('request.jwt.claims', '{"sub":"33333333-3333-4333-8333-3333333
 do $$
 declare n int;
 begin
-  update daily_entries set notes = 'own fix'
+  update daily_entries set notes = 'own fix', change_reason = 'own cleanup'
    where id = 'e1000000-0000-4000-8000-000000000001';
   get diagnostics n = row_count;
   if n <> 1 then raise exception 'ASSERT FAILED: staff A could not update own entry (% rows)', n; end if;
@@ -183,7 +187,7 @@ select set_config('request.jwt.claims', '{"sub":"22222222-2222-4222-8222-2222222
 do $$
 declare n int;
 begin
-  update expenses set amount = 2500
+  update expenses set amount = 2500, change_reason = 'manager fix'
    where id = 'e1000000-0000-4000-8000-000000000012';
   get diagnostics n = row_count;
   if n <> 1 then raise exception 'ASSERT FAILED: manager could not update staff A expense (% rows)', n; end if;
@@ -205,6 +209,8 @@ select set_config('request.jwt.claims', '{"sub":"11111111-1111-4111-8111-1111111
 do $$
 declare n int;
 begin
+  update expenses set change_reason = 'owner cleanup'
+   where id = 'e1000000-0000-4000-8000-000000000011';
   delete from expenses
    where id = 'e1000000-0000-4000-8000-000000000011';
   get diagnostics n = row_count;

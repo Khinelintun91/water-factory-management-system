@@ -156,6 +156,8 @@ values ('e5300000-0000-4000-8000-000000000001', 'cccccccc-cccc-4ccc-8ccc-ccccccc
 select testkit.assert_true(
   agent_held('cccccccc-cccc-4ccc-8ccc-cccccccccccc') = 10,
   '3c: replacement delivery of 2 succeeds against deposit cap using canonical agent_held');
+update daily_entries set change_reason = 'stock test cleanup'
+ where id = 'e5300000-0000-4000-8000-000000000001';
 delete from daily_entries where id = 'e5300000-0000-4000-8000-000000000001';
 
 -- Same-day delete of the damage charge cascades to fleet_events and restores both!

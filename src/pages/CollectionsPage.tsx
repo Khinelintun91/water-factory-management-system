@@ -301,7 +301,7 @@ export default function CollectionsPage() {
 
   const usernameOf = useMemo(() => {
     const m = new Map(profiles.map((p) => [p.id, personName(p)]))
-    return (id: string | null) => (id ? m.get(id) ?? '—' : '—')
+    return (id: string | null) => (id ? m.get(id) ?? 'အခြား ဝန်ထမ်း' : '—')
   }, [profiles])
 
   /** Day-by-day ledger lines for one agent, ascending, with running balance. */

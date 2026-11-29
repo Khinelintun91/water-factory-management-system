@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../lib/supabase'
 import { friendlyError } from '../lib/friendlyError'
+import { formatMoneyInput, parseMoneyDigits } from '../lib/moneyInput'
 import { applyStoredTheme, applyTheme, getStoredTheme, type ThemeChoice } from '../lib/theme'
 import { setLang as setAppLang } from '../lib/i18n'
 import {
@@ -271,16 +272,16 @@ export default function SettingsPage() {
           <div className="grid grid-cols-2 gap-2.5">
             <Field label="ပုံမှန် ရေဈေး (၁ ဗူး, ကျပ်)">
               <input
-                value={defaultPrice}
-                onChange={(e) => setDefaultPrice(e.target.value.replace(/\D/g, ''))}
+                value={formatMoneyInput(defaultPrice)}
+                onChange={(e) => setDefaultPrice(parseMoneyDigits(e.target.value))}
                 inputMode="numeric"
                 className={inputCls}
               />
             </Field>
             <Field label="ပုံမှန် အပေါင် (၁ ဗူး, ကျပ်)">
               <input
-                value={defaultDeposit}
-                onChange={(e) => setDefaultDeposit(e.target.value.replace(/\D/g, ''))}
+                value={formatMoneyInput(defaultDeposit)}
+                onChange={(e) => setDefaultDeposit(parseMoneyDigits(e.target.value))}
                 inputMode="numeric"
                 className={inputCls}
               />

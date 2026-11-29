@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../lib/supabase'
 import { friendlyError } from '../lib/friendlyError'
+import { formatMoneyInput, parseMoneyDigits } from '../lib/moneyInput'
 import {
   formatMMK,
   isTodayYangon,
@@ -557,8 +558,8 @@ export default function AgentDetailPage() {
               </Field>
               <Field label="ဘူး">
                 <input
-                  value={depBottles}
-                  onChange={(e) => setDepBottles(e.target.value.replace(/\D/g, ''))}
+                  value={formatMoneyInput(depBottles)}
+                  onChange={(e) => setDepBottles(parseMoneyDigits(e.target.value))}
                   inputMode="numeric"
                   required
                   className={inputCls}
@@ -566,8 +567,8 @@ export default function AgentDetailPage() {
               </Field>
               <Field label="ဈေးနှုန်း/ဗူး">
                 <input
-                  value={depPrice}
-                  onChange={(e) => setDepPrice(e.target.value.replace(/\D/g, ''))}
+                  value={formatMoneyInput(depPrice)}
+                  onChange={(e) => setDepPrice(parseMoneyDigits(e.target.value))}
                   inputMode="numeric"
                   required
                   className={inputCls}
@@ -609,8 +610,8 @@ export default function AgentDetailPage() {
             <div className="grid grid-cols-2 gap-2.5">
               <Field label="ပမာဏ (ကျပ်)">
                 <input
-                  value={woAmount}
-                  onChange={(e) => setWoAmount(e.target.value.replace(/\D/g, ''))}
+                  value={formatMoneyInput(woAmount)}
+                  onChange={(e) => setWoAmount(parseMoneyDigits(e.target.value))}
                   inputMode="numeric"
                   required
                   className={inputCls}
@@ -712,8 +713,8 @@ export default function AgentDetailPage() {
                 </Field>
                 <Field label="အရေအတွက်">
                   <input
-                    value={dmgQty}
-                    onChange={(e) => setDmgQty(e.target.value.replace(/\D/g, ''))}
+                    value={formatMoneyInput(dmgQty)}
+                    onChange={(e) => setDmgQty(parseMoneyDigits(e.target.value))}
                     inputMode="numeric"
                     required
                     className={inputCls}

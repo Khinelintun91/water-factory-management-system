@@ -28,6 +28,7 @@ export interface EntryInsert {
 }
 
 export type QueuedEntryStatus = 'pending' | 'blocked'
+export type BlockedReasonCode = 'duplicate_suspected' | null
 
 export interface QueuedEntry {
   id: string
@@ -36,8 +37,10 @@ export interface QueuedEntry {
   agent_name?: string
   unit_price?: number
   status: QueuedEntryStatus
+  blocked_code?: BlockedReasonCode
   blocked_reason: string | null
   blocked_at: string | null
+  force_duplicate?: boolean
 }
 
 export interface CreateEntryRpcArgs {
@@ -72,6 +75,8 @@ function normalizeEntry(raw: unknown, idx: number): QueuedEntry | null {
   const r = raw as Record<string, unknown>
   if (!r.payload || typeof r.payload !== 'object') return null
   const status: QueuedEntryStatus = r.status === 'blocked' ? 'blocked' : 'pending'
+  const blocked_code: BlockedReasonCode =
+    r.blocked_code === 'duplicate_suspected' ? 'duplicate_suspected' : null
   return {
     id: typeof r.id === 'string' && r.id ? r.id : `legacy-${idx}-${String(r.queued_at ?? '')}`,
     payload: r.payload as EntryInsert,
@@ -79,8 +84,10 @@ function normalizeEntry(raw: unknown, idx: number): QueuedEntry | null {
     agent_name: typeof r.agent_name === 'string' ? r.agent_name : undefined,
     unit_price: typeof r.unit_price === 'number' ? r.unit_price : undefined,
     status,
+    blocked_code,
     blocked_reason: typeof r.blocked_reason === 'string' ? r.blocked_reason : null,
     blocked_at: typeof r.blocked_at === 'string' ? r.blocked_at : null,
+    force_duplicate: r.force_duplicate === true,
   }
 }
 
@@ -116,8 +123,10 @@ export function enqueue(
     agent_name: meta?.agent_name,
     unit_price: meta?.unit_price,
     status: 'pending',
+    blocked_code: null,
     blocked_reason: null,
     blocked_at: null,
+    force_duplicate: false,
   }
   writeAll([...peekAll(), entry])
   return entry
@@ -141,7 +150,35 @@ export function markItemPending(id: string): void {
   writeAll(
     peekAll().map((item) =>
       item.id === id
-        ? { ...item, status: 'pending' as const, blocked_reason: null, blocked_at: null }
+        ? {
+            ...item,
+            status: 'pending' as const,
+            blocked_code: null,
+            blocked_reason: null,
+            blocked_at: null,
+          }
+        : item,
+    ),
+  )
+}
+
+/**
+ * Mark a duplicate_suspected blocked item as explicitly confirmed by the user
+ * ("ထပ်ထည့်မည်") so the next replay sends it without re-triggering the soft
+ * duplicate warning.
+ */
+export function markItemForceRetry(id: string): void {
+  writeAll(
+    peekAll().map((item) =>
+      item.id === id
+        ? {
+            ...item,
+            status: 'pending' as const,
+            blocked_code: null,
+            blocked_reason: null,
+            blocked_at: null,
+            force_duplicate: true,
+          }
         : item,
     ),
   )
@@ -184,6 +221,9 @@ export function toCreateEntryRpcArgs(item: QueuedEntry): CreateEntryRpcArgs {
 /**
  * Replay queued entries in FIFO order through create_entry_with_payment.
  *
+ * - Optional duplicate soft-check (Part 3G): if `checkDuplicate` returns a
+ *   warning string and `!item.force_duplicate`, marks the item blocked with
+ *   `blocked_code: 'duplicate_suspected'` instead of auto-saving.
  * - On RPC success: removes ONLY that succeeded item.
  * - On network error: keeps the item pending and halts replay.
  * - On server rule error: NEVER drops the item — marks it blocked with the
@@ -192,15 +232,48 @@ export function toCreateEntryRpcArgs(item: QueuedEntry): CreateEntryRpcArgs {
 export async function flushQueueWithRpc(
   callRpc: (args: CreateEntryRpcArgs) => Promise<{ error: unknown | null }>,
   translateError: (err: unknown) => string,
-  options?: { retryBlocked?: boolean },
+  options?: {
+    retryBlocked?: boolean
+    checkDuplicate?: (item: QueuedEntry) => Promise<string | null>
+  },
 ): Promise<FlushQueueResult> {
   const retryBlocked = options?.retryBlocked ?? false
+  const checkDuplicate = options?.checkDuplicate
   const snapshot = peekAll()
   let sent = 0
   let networkStopped = false
 
   for (const item of snapshot) {
     if (item.status === 'blocked' && !retryBlocked) continue
+
+    if (checkDuplicate && !item.force_duplicate) {
+      let dupWarning: string | null = null
+      try {
+        dupWarning = await checkDuplicate(item)
+      } catch (err) {
+        if (isNetworkError(err)) {
+          networkStopped = true
+          break
+        }
+      }
+      if (dupWarning) {
+        const nowIso = new Date().toISOString()
+        writeAll(
+          peekAll().map((q) =>
+            q.id === item.id
+              ? {
+                  ...q,
+                  status: 'blocked' as const,
+                  blocked_code: 'duplicate_suspected' as const,
+                  blocked_reason: dupWarning,
+                  blocked_at: nowIso,
+                }
+              : q,
+          ),
+        )
+        continue
+      }
+    }
 
     let failure: unknown = null
     try {
@@ -230,7 +303,13 @@ export async function flushQueueWithRpc(
     writeAll(
       peekAll().map((q) =>
         q.id === item.id
-          ? { ...q, status: 'blocked' as const, blocked_reason: reason, blocked_at: nowIso }
+          ? {
+              ...q,
+              status: 'blocked' as const,
+              blocked_code: null,
+              blocked_reason: reason,
+              blocked_at: nowIso,
+            }
           : q,
       ),
     )

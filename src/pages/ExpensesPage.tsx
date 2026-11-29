@@ -5,7 +5,10 @@ import { friendlyError } from '../lib/friendlyError'
 import { fetchAll } from '../lib/fetchAll'
 import { downloadCsv, toCsv } from '../lib/exports'
 import { formatMMK, isTodayYangon, todayYangon } from '../lib/types'
+import { formatMoneyInput, parseMoneyDigits, parseMoneyInt } from '../lib/moneyInput'
+import { buildEditDiff, formatBackdateBanner } from '../lib/entrySafety'
 import {
+  Banner,
   DangerButton,
   EmptyState,
   Field,
@@ -106,6 +109,7 @@ export default function ExpensesPage() {
   const [categoryId, setCategoryId] = useState('')
   const [notes, setNotes] = useState('')
   const [expDate, setExpDate] = useState(todayYangon())
+  const [confirming, setConfirming] = useState(false)
 
   const filteredRows = useMemo(
     () =>
@@ -143,8 +147,19 @@ export default function ExpensesPage() {
   // Manual choices: existing categories only, minus the auto-booked one.
   const manualCats = cats.filter((c) => c.name !== AUTO_CATEGORY)
 
+  const amountNum = parseMoneyInt(amount)
+  const todayStr = todayYangon()
+  const todayExpTotal = useMemo(
+    () =>
+      rows
+        .filter((r) => r.expense_date === todayStr)
+        .reduce((s, r) => s + Number(r.amount || 0), 0),
+    [rows, todayStr],
+  )
+  const backdateBanner = isOwner ? formatBackdateBanner(expDate, todayStr) : null
+
   // This month's per-category breakdown, from the rows already loaded.
-  const thisMonth = todayYangon().slice(0, 7)
+  const thisMonth = todayStr.slice(0, 7)
   const monthCatTotals = new Map<string, number>()
   let monthTotal = 0
   for (const r of rows) {
@@ -167,8 +182,22 @@ export default function ExpensesPage() {
     )
   }
 
-  async function onAdd(e: FormEvent) {
+  function onAdd(e: FormEvent) {
     e.preventDefault()
+    if (busy) return
+    setMsg(null)
+    if (!title.trim()) {
+      setMsg('အကြောင်းအရာ ထည့်ပါ')
+      return
+    }
+    if (amountNum <= 0) {
+      setMsg('ပမာဏ 0 ထက် ကြီးရပါမယ်')
+      return
+    }
+    setConfirming(true)
+  }
+
+  async function doInsert() {
     if (busy) return
     setBusy(true)
     setMsg(null)
@@ -176,11 +205,12 @@ export default function ExpensesPage() {
       expense_date: isOwner ? expDate || todayYangon() : todayYangon(),
       category_id: categoryId || null,
       title: title.trim(),
-      amount: Number(amount) || 0,
+      amount: amountNum,
       notes: notes.trim() || null,
     })
     if (error) {
       setMsg(friendlyError(error))
+      setConfirming(false)
       setBusy(false)
       return
     }
@@ -188,6 +218,7 @@ export default function ExpensesPage() {
     setAmount('')
     setNotes('')
     setExpDate(todayYangon())
+    setConfirming(false)
     await load()
     setBusy(false)
   }
@@ -211,9 +242,9 @@ export default function ExpensesPage() {
       setRowMsg('အကြောင်းအရာ ထည့်ပါ')
       return
     }
-    const newAmount = Number(eAmount) || 0
+    const newAmount = parseMoneyInt(eAmount)
     if (newAmount <= 0) {
-      setRowMsg('ပမာဏ ထည့်ပါ')
+      setRowMsg('ပမာဏ 0 ထက် ကြီးရပါမယ်')
       return
     }
     const reason = eReason.trim()
@@ -350,6 +381,23 @@ export default function ExpensesPage() {
         r.category_id && !manualCats.some((c) => c.id === r.category_id)
           ? [...manualCats, ...cats.filter((c) => c.id === r.category_id)]
           : manualCats
+      const eAmountNum = parseMoneyInt(eAmount)
+      const editDiff = buildEditDiff([
+        { label: 'အကြောင်းအရာ', before: r.title, after: eTitle.trim() },
+        {
+          label: 'ပမာဏ',
+          before: r.amount,
+          after: eAmountNum,
+          format: (v) => formatMMK(Number(v) || 0),
+        },
+        {
+          label: 'အမျိုးအစား',
+          before: r.category_id ?? '',
+          after: eCategoryId,
+          format: (v) => (v ? catName(String(v)) || '—' : '—'),
+        },
+        { label: 'မှတ်ချက်', before: r.notes ?? '', after: eNotes.trim() },
+      ])
       return (
         <div className="space-y-2.5 rounded-xl border border-stone-200 bg-stone-50/70 p-3.5 dark:border-neutral-800 dark:bg-neutral-800/40">
           <div className="font-semibold">အသုံးစရိတ် ပြင်ရန်</div>
@@ -363,8 +411,8 @@ export default function ExpensesPage() {
           <div className="grid grid-cols-2 gap-2">
             <Field label="ပမာဏ (ကျပ်)">
               <input
-                value={eAmount}
-                onChange={(e) => setEAmount(e.target.value.replace(/\D/g, ''))}
+                value={formatMoneyInput(eAmount)}
+                onChange={(e) => setEAmount(parseMoneyDigits(e.target.value))}
                 inputMode="numeric"
                 className={inputCls}
               />
@@ -398,13 +446,30 @@ export default function ExpensesPage() {
               className={inputCls}
             />
           </Field>
+          <div className="rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs dark:border-neutral-700 dark:bg-neutral-900">
+            {editDiff.length === 0 ? (
+              <span className="text-stone-500 dark:text-neutral-400">ပြောင်းလဲမှု မရှိပါ</span>
+            ) : (
+              <ul className="space-y-0.5 tabular-nums">
+                {editDiff.map((d) => (
+                  <li key={d.label}>
+                    <span className="font-medium">{d.label}:</span> {d.before} → {d.after}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
           {rowMsg && (
             <p className="text-sm text-red-600" role="alert">
               {rowMsg}
             </p>
           )}
           <div className="flex flex-wrap gap-2">
-            <PrimaryButton size="sm" onClick={() => saveEdit(r)} disabled={busy}>
+            <PrimaryButton
+              size="sm"
+              onClick={() => saveEdit(r)}
+              disabled={busy || editDiff.length === 0}
+            >
               သိမ်းမည်
             </PrimaryButton>
             <SecondaryButton
@@ -450,15 +515,22 @@ export default function ExpensesPage() {
               type="date"
               value={expDate}
               max={todayYangon()}
-              onChange={(e) => setExpDate(e.target.value)}
+              onChange={(e) => {
+                setExpDate(e.target.value)
+                setConfirming(false)
+              }}
               className={inputCls}
             />
           </Field>
         )}
+        {backdateBanner && <Banner tone="amber">⚠️ {backdateBanner}</Banner>}
         <Field label="အကြောင်းအရာ">
           <input
             value={title}
-            onChange={(e) => setTitle(e.target.value)}
+            onChange={(e) => {
+              setTitle(e.target.value)
+              setConfirming(false)
+            }}
             required
             placeholder="အကြောင်းအရာ (ဥပမာ - ဒီဇယ်)"
             className={inputCls}
@@ -467,8 +539,11 @@ export default function ExpensesPage() {
         <div className="grid grid-cols-2 gap-2.5">
           <Field label="ပမာဏ (ကျပ်)">
             <input
-              value={amount}
-              onChange={(e) => setAmount(e.target.value.replace(/\D/g, ''))}
+              value={formatMoneyInput(amount)}
+              onChange={(e) => {
+                setAmount(parseMoneyDigits(e.target.value))
+                setConfirming(false)
+              }}
               inputMode="numeric"
               required
               className={inputCls}
@@ -477,7 +552,10 @@ export default function ExpensesPage() {
           <Field label="အမျိုးအစား">
             <select
               value={categoryId}
-              onChange={(e) => setCategoryId(e.target.value)}
+              onChange={(e) => {
+                setCategoryId(e.target.value)
+                setConfirming(false)
+              }}
               className={inputCls}
             >
               <option value="">ရွေးပါ</option>
@@ -491,7 +569,10 @@ export default function ExpensesPage() {
         </div>
         <input
           value={notes}
-          onChange={(e) => setNotes(e.target.value)}
+          onChange={(e) => {
+            setNotes(e.target.value)
+            setConfirming(false)
+          }}
           placeholder="မှတ်ချက် (ရှိလျှင်)"
           className={inputCls}
         />
@@ -500,11 +581,44 @@ export default function ExpensesPage() {
             {msg}
           </p>
         )}
-        <div className="max-md:sticky max-md:bottom-[calc(5.75rem_+_env(safe-area-inset-bottom))] max-md:z-10 max-md:-mx-4 max-md:border-t max-md:border-stone-200/90 max-md:bg-white/95 max-md:px-4 max-md:py-2.5 max-md:backdrop-blur dark:max-md:border-neutral-800 dark:max-md:bg-neutral-900/95">
-          <PrimaryButton type="submit" disabled={busy} className="w-full">
-            သိမ်းရန်
-          </PrimaryButton>
-        </div>
+        {!confirming && (
+          <div className="max-md:sticky max-md:bottom-[calc(5.75rem_+_env(safe-area-inset-bottom))] max-md:z-10 max-md:-mx-4 max-md:border-t max-md:border-stone-200/90 max-md:bg-white/95 max-md:px-4 max-md:py-2.5 max-md:backdrop-blur dark:max-md:border-neutral-800 dark:max-md:bg-neutral-900/95">
+            <PrimaryButton type="submit" disabled={busy || amountNum <= 0} className="w-full">
+              သိမ်းရန်
+            </PrimaryButton>
+          </div>
+        )}
+        {confirming && title.trim() && amountNum > 0 && (
+          <div className="space-y-2 rounded-2xl border-2 border-accent-400 bg-accent-50 p-4 text-sm dark:border-accent-700 dark:bg-amber-950/30">
+            <div className="text-base font-bold">သိမ်းမည့် အချက်အလက် စစ်ဆေးပါ</div>
+            <p className="leading-relaxed">
+              <span className="font-semibold">{title.trim()}</span>
+              {categoryId && catName(categoryId) ? ` (${catName(categoryId)})` : ''} အတွက်{' '}
+              <span className="font-bold tabular-nums">{formatMMK(amountNum)}</span> (
+              <span className="tabular-nums">{amountNum.toLocaleString('en-US')}</span> ကျပ်)
+              အသုံးစရိတ် မှတ်တမ်းတင်ပါမည်။
+            </p>
+            {isOwner && (
+              <p className="text-xs opacity-80 tabular-nums">ရက်စွဲ: {expDate}</p>
+            )}
+            <p className="font-semibold tabular-nums">
+              ယနေ့ အသုံးစရိတ် စုစုပေါင်း: {formatMMK(todayExpTotal)} →{' '}
+              {formatMMK(
+                (isOwner ? expDate || todayStr : todayStr) === todayStr
+                  ? todayExpTotal + amountNum
+                  : todayExpTotal,
+              )}
+            </p>
+            <div className="flex gap-2 pt-1">
+              <PrimaryButton disabled={busy} onClick={doInsert} className="flex-1">
+                အတည်ပြုမည်
+              </PrimaryButton>
+              <SecondaryButton onClick={() => setConfirming(false)}>
+                ပြန်ပြင်မည်
+              </SecondaryButton>
+            </div>
+          </div>
+        )}
       </form>
 
       {loading ? (
