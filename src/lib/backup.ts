@@ -22,7 +22,6 @@ const BACKUP_TABLES: { table: string; orderBy: string }[] = [
   { table: 'agent_payments', orderBy: 'id' },
   { table: 'expenses', orderBy: 'id' },
   { table: 'expense_categories', orderBy: 'id' },
-  { table: 'inventory_movements', orderBy: 'id' },
   { table: 'disputes', orderBy: 'id' },
   { table: 'month_locks', orderBy: 'month' },
   { table: 'profiles', orderBy: 'id' },
@@ -40,6 +39,10 @@ const BACKUP_TABLES: { table: string; orderBy: string }[] = [
   // charges hang off agents + damage_items.
   { table: 'damage_items', orderBy: 'id' },
   { table: 'agent_damage_charges', orderBy: 'id' },
+  // Bottle stock (migration 0053): bottle_counts precedes fleet_events so
+  // source_count_id and source_damage_charge_id FKs restore cleanly.
+  { table: 'bottle_counts', orderBy: 'created_at' },
+  { table: 'fleet_events', orderBy: 'created_at' },
   { table: 'salary_settings', orderBy: 'user_id' },
   { table: 'advances', orderBy: 'id' },
   { table: 'bonuses', orderBy: 'id' },

@@ -82,12 +82,43 @@ export function friendlyError(err: unknown): string {
     return 'ဒီနေ့ ဖန်တီးတဲ့ စာရင်းကိုပဲ ဒီနေ့ ပြင်/ဖျက် လို့ ရပါတယ်'
 
   if (msg.includes('agent_closed')) return 'ဒီ ကိုယ်စားလှယ်က စာရင်း ပိတ်ပြီးသား ဖြစ်ပါတယ်'
+  if (msg.includes('agent_archived')) return 'ဒီ ကိုယ်စားလှယ်ကို သိမ်းဆည်းထားပြီးသား ဖြစ်ပါတယ်'
+  if (msg.includes('agent_inactive')) return 'ဒီ ကိုယ်စားလှယ်ကို ခဏရပ်ထားပါတယ် — စာရင်း သွင်း၍ မရပါ'
 
-  // Damage charges (migration 0042): the item was deactivated between
-  // opening the form and saving — it can no longer be charged.
+  // Damage charges (migration 0042 + 0053)
   if (msg.includes('damage_item_inactive'))
     return 'ဒီ ပစ္စည်းကို ပိတ်ထားပြီးသားပါ — စရိတ် မှတ်တမ်းတင်၍ မရပါ'
   if (msg.includes('damage_item_not_found')) return NOT_FOUND
+  if (msg.includes('damage_item_required')) return 'ပစ္စည်း ရွေးပါ'
+  const dmgExceeds = msg.match(/damage_qty_exceeds_held:\s*qty\s+(\d+)\s+exceeds held bottles\s+(-?\d+)/i)
+  if (dmgExceeds) {
+    return `ကိုယ်စားလှယ် ကိုင်ထားဗူး (${Number(dmgExceeds[2]).toLocaleString('en-US')} ဗူး) ထက် ပိုများနေပါတယ်`
+  }
+  if (msg.includes('damage_qty_exceeds_held'))
+    return 'ကိုယ်စားလှယ် ကိုင်ထားဗူးထက် ပိုများနေပါတယ်'
+
+  // Bottle stock (migration 0053)
+  if (msg.includes('closeout_missing_owner_only'))
+    return 'ပျောက်ဗူးရှိသော စာရင်းပိတ်ခြင်းကို ပိုင်ရှင်သာ လုပ်ဆောင်နိုင်ပါသည်'
+  if (msg.includes('already_initialized'))
+    return 'ဗူးစတော့ စတင်သတ်မှတ်ပြီးသား ဖြစ်ပါတယ်'
+  if (msg.includes('stock_not_initialized'))
+    return 'ဗူးစတော့ စတင်သတ်မှတ်ချက် အရင်ထည့်ပါ'
+  if (msg.includes('opening_delete_blocked'))
+    return 'နောက်ဆက်တွဲ မှတ်တမ်းများ ရှိနေပြီဖြစ်၍ စတင်သတ်မှတ်ချက်ကို ဖျက်၍ မရပါ'
+  if (msg.includes('fleet_damage_cascade_only'))
+    return 'ပျက်စီးမှု မှတ်တမ်းကို မူရင်းနေရာမှ ဖျက်မှသာ ဤစာရင်း ပယ်ဖျက်ပါမည်'
+  if (msg.includes('fleet_closeout_immutable'))
+    return 'လုပ်ငန်းပိတ် ပျောက်ဗူး မှတ်တမ်းကို ဖျက်၍ မရပါ'
+  if (
+    (msg.includes('reason_required') && !msg.includes('change_reason_required')) ||
+    msg.includes('fleet_events_reason_check')
+  )
+    return 'အကြောင်းရင်း (အနည်းဆုံး ၂ လုံး) ရေးပါ'
+  if (msg.includes('recount_not_matched'))
+    return 'ကိုက်ညီသော ပြန်ရေတွက်မှု မရှိသေးပါ'
+  if (msg.includes('count_not_open'))
+    return 'ဒီ ရေတွက်မှု မှတ်တမ်းကို ဖြေရှင်းပြီးသား ဖြစ်ပါတယ်'
 
   // Legacy bottle cap (superseded by the deposit rule in migration 0039,
   // but older function versions may still raise it).
