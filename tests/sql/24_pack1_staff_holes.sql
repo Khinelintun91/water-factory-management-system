@@ -219,10 +219,14 @@ insert into agent_payments (id, payment_date, agent_id, amount, method, kind)
 values ('f2000000-0000-4000-8000-000000000012',
         (now() at time zone 'Asia/Yangon')::date,
         'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 100, 'cash', 'old_debt');
+update agent_payments set change_reason = 'within limit delete'
+ where id = 'f2000000-0000-4000-8000-000000000012';
 delete from agent_payments where id = 'f2000000-0000-4000-8000-000000000012';
 
 -- OM is exempt from credit_limit on payment delete.
 select set_config('request.jwt.claims', '{"sub":"11111111-1111-4111-8111-111111111111"}', true);
+update agent_payments set change_reason = 'om exempt delete'
+ where id = 'f2000000-0000-4000-8000-000000000010';
 delete from agent_payments where id = 'f2000000-0000-4000-8000-000000000010';
 select testkit.assert_true(
   agent_outstanding('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa') = 2850,

@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase'
 import { friendlyError } from '../lib/friendlyError'
 import { dailySummaryCsv } from '../lib/exports'
 import { formatMMK, personName, todayYangon, type Role } from '../lib/types'
+import { formatMoneyInput, parseMoneyDigits } from '../lib/moneyInput'
 import {
   collectOtherReceivers,
   evaluateHandoverRow,
@@ -332,11 +333,12 @@ export default function HandoverPage() {
                   <div className="mt-3">
                     <Field label="လက်ခံရငွေ (ကျပ်)">
                       <input
-                        type="number"
+                        type="text"
                         inputMode="numeric"
-                        min={0}
-                        value={receivedIn[emp.id] ?? ''}
-                        onChange={(e) => setReceivedIn((m) => ({ ...m, [emp.id]: e.target.value }))}
+                        value={formatMoneyInput(receivedIn[emp.id] ?? '')}
+                        onChange={(e) =>
+                          setReceivedIn((m) => ({ ...m, [emp.id]: parseMoneyDigits(e.target.value) }))
+                        }
                         className={inputCls}
                         placeholder="ရေတွက်ရငွေ ထည့်ပါ"
                       />

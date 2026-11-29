@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../lib/supabase'
 import { friendlyError } from '../lib/friendlyError'
+import { formatMoneyInput, parseMoneyDigits } from '../lib/moneyInput'
 import { fetchAll } from '../lib/fetchAll'
 import {
   FLEET_EVENT_KIND_LABELS,
@@ -376,8 +377,8 @@ export default function InventoryPage() {
               <div className="grid grid-cols-2 gap-2.5">
                 <Field label="စက်ရုံထဲ အပြည့် (ဗူး)">
                   <input
-                    value={initFilled}
-                    onChange={(e) => setInitFilled(e.target.value.replace(/\D/g, ''))}
+                    value={formatMoneyInput(initFilled)}
+                    onChange={(e) => setInitFilled(parseMoneyDigits(e.target.value))}
                     inputMode="numeric"
                     placeholder="0"
                     required
@@ -386,8 +387,8 @@ export default function InventoryPage() {
                 </Field>
                 <Field label="စက်ရုံထဲ ဗူးခွံ (ဗူး)">
                   <input
-                    value={initEmpty}
-                    onChange={(e) => setInitEmpty(e.target.value.replace(/\D/g, ''))}
+                    value={formatMoneyInput(initEmpty)}
+                    onChange={(e) => setInitEmpty(parseMoneyDigits(e.target.value))}
                     inputMode="numeric"
                     placeholder="0"
                     required
@@ -647,8 +648,8 @@ export default function InventoryPage() {
                   </Field>
                   <Field label="ဗူး အရေအတွက်">
                     <input
-                      value={evQty}
-                      onChange={(e) => setEvQty(e.target.value.replace(/\D/g, ''))}
+                      value={formatMoneyInput(evQty)}
+                      onChange={(e) => setEvQty(parseMoneyDigits(e.target.value))}
                       inputMode="numeric"
                       required
                       className={inputCls}
@@ -825,8 +826,8 @@ export default function InventoryPage() {
                 <div className="grid grid-cols-2 gap-2.5">
                   <Field label="အပြည့် (ဗူး)">
                     <input
-                      value={blindFilled}
-                      onChange={(e) => setBlindFilled(e.target.value.replace(/\D/g, ''))}
+                      value={formatMoneyInput(blindFilled)}
+                      onChange={(e) => setBlindFilled(parseMoneyDigits(e.target.value))}
                       inputMode="numeric"
                       placeholder="0"
                       required
@@ -836,8 +837,8 @@ export default function InventoryPage() {
                   </Field>
                   <Field label="ဗူးခွံ (ဗူး)">
                     <input
-                      value={blindEmpty}
-                      onChange={(e) => setBlindEmpty(e.target.value.replace(/\D/g, ''))}
+                      value={formatMoneyInput(blindEmpty)}
+                      onChange={(e) => setBlindEmpty(parseMoneyDigits(e.target.value))}
                       inputMode="numeric"
                       placeholder="0"
                       required

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../lib/supabase'
 import { friendlyError } from '../lib/friendlyError'
+import { formatMoneyInput, parseMoneyDigits, parseMoneyInt } from '../lib/moneyInput'
 import { formatMMK, personName, todayYangon, type Agent } from '../lib/types'
 import { FACE_TIERS, cardTierForSales, type FaceTier } from '../lib/cardFace'
 import {
@@ -40,16 +41,21 @@ function InlineNumber({
   value: number
   onSave: (v: number) => void
 }) {
+  const [draft, setDraft] = useState(String(value))
+  useEffect(() => {
+    setDraft(String(value))
+  }, [value])
   return (
     <input
-      key={value}
-      defaultValue={value}
+      value={formatMoneyInput(draft)}
       inputMode="numeric"
-      onBlur={(e) => {
-        const v = Number(e.target.value.replace(/\D/g, '')) || 0
+      onChange={(e) => setDraft(parseMoneyDigits(e.target.value))}
+      onBlur={() => {
+        const v = parseMoneyInt(draft)
+        setDraft(String(v))
         if (v !== value) onSave(v)
       }}
-      className="min-h-[40px] w-24 rounded-lg border border-stone-300 px-2 py-1.5 text-right text-sm tabular-nums outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/40 dark:border-neutral-700 dark:bg-neutral-900"
+      className="min-h-[40px] w-28 rounded-lg border border-stone-300 px-2 py-1.5 text-right text-sm tabular-nums outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/40 dark:border-neutral-700 dark:bg-neutral-900"
     />
   )
 }
@@ -528,24 +534,24 @@ export default function AgentsPage() {
           <div className="grid grid-cols-2 gap-2.5">
             <Field label="ဗူးတစ်ဗူးလျှင် အပေါင်ငွေ (ကျပ်)">
               <input
-                value={deposit}
-                onChange={(e) => setDeposit(e.target.value.replace(/\D/g, ''))}
+                value={formatMoneyInput(deposit)}
+                onChange={(e) => setDeposit(parseMoneyDigits(e.target.value))}
                 inputMode="numeric"
                 className={inputCls}
               />
             </Field>
             <Field label="ဗူးတစ်ဗူး ရောင်းဈေး (ကျပ်)">
               <input
-                value={unitPrice}
-                onChange={(e) => setUnitPrice(e.target.value.replace(/\D/g, ''))}
+                value={formatMoneyInput(unitPrice)}
+                onChange={(e) => setUnitPrice(parseMoneyDigits(e.target.value))}
                 inputMode="numeric"
                 className={inputCls}
               />
             </Field>
             <Field label="ကြွေးကန့်သတ်ချက် (ကျပ်၊ 0 = မကန့်သတ်)">
               <input
-                value={creditLimit}
-                onChange={(e) => setCreditLimit(e.target.value.replace(/\D/g, ''))}
+                value={formatMoneyInput(creditLimit)}
+                onChange={(e) => setCreditLimit(parseMoneyDigits(e.target.value))}
                 inputMode="numeric"
                 className={inputCls}
               />
@@ -554,16 +560,16 @@ export default function AgentsPage() {
           <div className="grid grid-cols-2 gap-2.5">
             <Field label="အပေါင်ယူမည့် ဗူး (မထည့်လည်းရ)">
               <input
-                value={initDepBottles}
-                onChange={(e) => setInitDepBottles(e.target.value.replace(/\D/g, ''))}
+                value={formatMoneyInput(initDepBottles)}
+                onChange={(e) => setInitDepBottles(parseMoneyDigits(e.target.value))}
                 inputMode="numeric"
                 className={inputCls}
               />
             </Field>
             <Field label="အပေါင် ဈေးနှုန်း (၁ ဗူး)">
               <input
-                value={initDepPrice}
-                onChange={(e) => setInitDepPrice(e.target.value.replace(/\D/g, ''))}
+                value={formatMoneyInput(initDepPrice)}
+                onChange={(e) => setInitDepPrice(parseMoneyDigits(e.target.value))}
                 inputMode="numeric"
                 placeholder="အပေါင်ငွေ အတိုင်း"
                 className={inputCls}

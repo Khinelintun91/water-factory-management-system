@@ -8,6 +8,7 @@ import {
   enqueue,
   flushQueueWithRpc,
   isNetworkError,
+  markItemForceRetry,
   markItemPending,
   peekAll,
   removeAt,
@@ -175,5 +176,24 @@ describe('offlineQueue', () => {
     expect(callRpc).toHaveBeenCalledTimes(1)
     expect(count()).toBe(2)
     expect(countBlocked()).toBe(0)
+  })
+
+  it('blocks a queued duplicate with duplicate_suspected instead of auto-saving, and sends once force-confirmed', async () => {
+    const dup = enqueue(payload('agent-dup'), { agent_name: 'Dup Agent', unit_price: 300 })
+    const callRpc = vi.fn(async () => ({ error: null }))
+    const checkDuplicate = vi.fn(async () => 'ထပ်နေနိုင်ပါတယ်: Dup Agent')
+
+    const first = await flushQueueWithRpc(callRpc, friendlyError, { checkDuplicate })
+    expect(first).toEqual({ sent: 0, blocked: 1, pending: 0, networkStopped: false })
+    expect(callRpc).not.toHaveBeenCalled()
+    expect(peekAll()[0].blocked_code).toBe('duplicate_suspected')
+    expect(peekAll()[0].blocked_reason).toContain('Dup Agent')
+
+    // User clicks "ထပ်ထည့်မည်" -> marks force_duplicate=true & retries cleanly.
+    markItemForceRetry(dup.id)
+    const second = await flushQueueWithRpc(callRpc, friendlyError, { checkDuplicate })
+    expect(second).toEqual({ sent: 1, blocked: 0, pending: 0, networkStopped: false })
+    expect(callRpc).toHaveBeenCalledTimes(1)
+    expect(count()).toBe(0)
   })
 })

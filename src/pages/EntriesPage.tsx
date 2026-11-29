@@ -8,6 +8,7 @@ import {
   enqueue,
   flushQueueWithRpc,
   isNetworkError,
+  markItemForceRetry,
   markItemPending,
   peekAll,
   type EntryInsert,
@@ -35,6 +36,17 @@ import {
   validateNewEntry,
   type EntryMode,
 } from '../lib/entryMode'
+import { formatMoneyInput, parseMoneyDigits, parseMoneyInt } from '../lib/moneyInput'
+import {
+  applyZeroCash,
+  buildEditDiff,
+  checkAbnormalCash,
+  findRecentDuplicateEntry,
+  formatBackdateBanner,
+  formatDuplicateWarning,
+  resetCashAutoFill,
+  type RecentEntryCandidate,
+} from '../lib/entrySafety'
 import {
   Banner,
   DangerButton,
@@ -147,6 +159,7 @@ export default function EntriesPage() {
   const [receivedBy, setReceivedBy] = useState('')
   const [notes, setNotes] = useState('')
   const [confirming, setConfirming] = useState(false)
+  const [dupWarning, setDupWarning] = useState<string | null>(null)
   // Owner-only backdating: only the owner sees a date field and may file an
   // entry for a past day (the DB insert guard carries the same exception).
   // Every other role's entries are always dated today, exactly as before.
@@ -253,11 +266,43 @@ export default function EntriesPage() {
     }
   }, [agentId, balanceTick])
 
+  // Check whether today's entries for the same agent already contain an entry
+  // with identical delivered_qty + returned_qty created within 15 minutes.
+  const checkRecentDuplicate = useCallback(
+    async (
+      candidate: {
+        agent_id: string
+        entry_date: string
+        delivered_qty: number
+        returned_qty: number
+      },
+      agentLabel: string,
+    ): Promise<string | null> => {
+      const { data, error } = await supabase
+        .from('daily_entries')
+        .select('id, agent_id, entry_date, delivered_qty, returned_qty, amount_collected, created_at')
+        .eq('agent_id', candidate.agent_id)
+        .eq('entry_date', candidate.entry_date)
+        .order('created_at', { ascending: false })
+        .limit(20)
+      if (error) {
+        if (isNetworkError(error)) throw error
+        return null
+      }
+      const match = findRecentDuplicateEntry(
+        (data ?? []) as RecentEntryCandidate[],
+        candidate,
+      )
+      return match ? formatDuplicateWarning(match, agentLabel) : null
+    },
+    [],
+  )
+
   // Replay queued entries in FIFO order through create_entry_with_payment.
   // Items rejected by a server rule (e.g. same_day_only after midnight,
-  // agent_inactive, month_locked) are NEVER dropped: flushQueueWithRpc marks
-  // them status='blocked' with the translated Burmese reason so the user can
-  // inspect, retry, or explicitly dismiss them.
+  // agent_inactive, month_locked) or matching a 15-min duplicate are NEVER
+  // dropped: flushQueueWithRpc marks them status='blocked' so the user can
+  // inspect, force-save/retry, or explicitly dismiss them.
   const flushQueue = useCallback(async (retryBlocked = false): Promise<void> => {
     if (flushingRef.current) return
     const current = peekAll()
@@ -276,7 +321,19 @@ export default function EntriesPage() {
         return { error }
       },
       friendlyError,
-      { retryBlocked },
+      {
+        retryBlocked,
+        checkDuplicate: (item) =>
+          checkRecentDuplicate(
+            {
+              agent_id: item.payload.agent_id,
+              entry_date: item.payload.entry_date,
+              delivered_qty: item.payload.delivered_qty,
+              returned_qty: item.payload.returned_qty,
+            },
+            item.agent_name || agentName(item.payload.agent_id),
+          ),
+      },
     )
     setQueuedItems(peekAll())
     if (res.sent > 0) {
@@ -285,7 +342,7 @@ export default function EntriesPage() {
     }
     flushingRef.current = false
     setFlushing(false)
-  }, [load])
+  }, [load, checkRecentDuplicate, agentName])
 
   // Auto-flush on mount and whenever the connection comes back.
   useEffect(() => {
@@ -317,8 +374,8 @@ export default function EntriesPage() {
   const isBottleOnly = mode === 'bottle_only'
   const selectedAgent = agents.find((a) => a.id === agentId) ?? null
   const price = selectedAgent?.default_unit_price ?? 0
-  const qty = Number(delivered) || 0
-  const returnedQty = Number(returned) || 0
+  const qty = parseMoneyInt(delivered)
+  const returnedQty = parseMoneyInt(returned)
   const selectedHeld = agentId ? (heldByAgent.get(agentId) ?? null) : null
   const overReturn = isBottleOnly && isOverReturn(returnedQty, selectedHeld)
   const due = qty * price
@@ -327,7 +384,7 @@ export default function EntriesPage() {
   useEffect(() => {
     setCash((prev) => syncAutoCash(prev, due, cashTouched))
   }, [due, cashTouched])
-  const cashNum = Number(cash) || 0
+  const cashNum = parseMoneyInt(cash)
   // How the ONE cash figure will split (lib/cashAllocation): this entry
   // first, then old debt, then overpayment. Previewed against the
   // balance loaded for the form; the save re-reads the balance fresh
@@ -335,6 +392,14 @@ export default function EntriesPage() {
   const outstandingBefore = agentBalance ?? 0
   const alloc = allocateCash(cashNum, due, outstandingBefore)
   const totalDue = due + Math.max(outstandingBefore, 0)
+  const abnormalCash = !isBottleOnly
+    ? checkAbnormalCash({
+        totalCash: cashNum,
+        chargeToday: due,
+        createsOverpayment: alloc.advance > 0,
+      })
+    : { abnormal: false, reasons: [], message: null }
+  const backdateBanner = isOwner ? formatBackdateBanner(entryDate, todayYangon()) : null
 
   // Rows arrive already scoped to the selected month (see load()).
   // visibleRows is the FULL set (summaries/counts use it); displayRows is
@@ -346,6 +411,7 @@ export default function EntriesPage() {
     e.preventDefault()
     if (busy) return
     setMsg(null)
+    setDupWarning(null)
     const err = validateNewEntry({
       mode,
       agentId,
@@ -360,7 +426,7 @@ export default function EntriesPage() {
     setConfirming(true)
   }
 
-  async function doInsert() {
+  async function doInsert(forceDuplicate = false) {
     if (busy) return
     setBusy(true)
     setMsg(null)
@@ -381,6 +447,7 @@ export default function EntriesPage() {
       createdBy: profile?.id ?? null,
       receivedBy: receivedBy || profile?.id || null,
     })
+    const label = selectedAgent?.name ?? agentName(payload.agent_id)
     const queueMeta = {
       agent_name: selectedAgent?.name,
       unit_price: price,
@@ -390,6 +457,33 @@ export default function EntriesPage() {
       enqueue(payload, queueMeta)
       afterQueued()
       return
+    }
+
+    // Soft duplicate check (Part 3G): warn if same agent + date + qtys were
+    // recorded within the last 15 minutes unless user explicitly tapped "ထပ်ထည့်မည်".
+    if (!forceDuplicate) {
+      try {
+        const warning = await checkRecentDuplicate(
+          {
+            agent_id: payload.agent_id,
+            entry_date: payload.entry_date,
+            delivered_qty: payload.delivered_qty,
+            returned_qty: payload.returned_qty,
+          },
+          label,
+        )
+        if (warning) {
+          setDupWarning(warning)
+          setBusy(false)
+          return
+        }
+      } catch (err) {
+        if (isNetworkError(err)) {
+          enqueue(payload, queueMeta)
+          afterQueued()
+          return
+        }
+      }
     }
 
     let failure: unknown = null
@@ -421,6 +515,7 @@ export default function EntriesPage() {
       }
       setMsg(friendlyError(failure))
       setConfirming(false)
+      setDupWarning(null)
       setBusy(false)
       return
     }
@@ -432,7 +527,6 @@ export default function EntriesPage() {
       overpayment?: number
       new_outstanding?: number
     }
-    const label = selectedAgent?.name ?? agentName(payload.agent_id)
     if (isBottleOnly) {
       setSaveNotice(`သိမ်းပြီးပါပြီ — ${label} · ဗူးခွံသီးသန့် ပြန် ${returnedQty} ဗူး`)
     } else {
@@ -456,15 +550,19 @@ export default function EntriesPage() {
       setSaveNotice(`သိမ်းပြီးပါပြီ — ${label} · ${parts.join(' · ')}`)
     }
 
+    // Part 3I: reset agent selection + auto-fill state after save so the next
+    // entry cannot silently go to the previous agent; keep received_by as-is.
+    const resetCash = resetCashAutoFill(0)
     setMode('delivery')
+    setAgentId('')
     setDelivered('')
     setReturned('')
-    setCash('')
-    setCashTouched(false)
-    setReceivedBy('')
+    setCash(resetCash.cash)
+    setCashTouched(resetCash.cashTouched)
     setNotes('')
     setEntryDate(todayYangon())
     setConfirming(false)
+    setDupWarning(null)
     setBalanceTick((t) => t + 1)
     await load()
     setBusy(false)
@@ -474,15 +572,17 @@ export default function EntriesPage() {
   // the user it will replay atomically through create_entry_with_payment
   // when the connection returns.
   function afterQueued() {
+    const resetCash = resetCashAutoFill(0)
     setMode('delivery')
+    setAgentId('')
     setDelivered('')
     setReturned('')
-    setCash('')
-    setCashTouched(false)
-    setReceivedBy('')
+    setCash(resetCash.cash)
+    setCashTouched(resetCash.cashTouched)
     setNotes('')
     setEntryDate(todayYangon())
     setConfirming(false)
+    setDupWarning(null)
     setQueuedItems(peekAll())
     setMsg('အင်တာနက် မရှိသေးလို့ သိမ်းထားပါတယ် — ပြန်ချိတ်ရင် အလိုအလျောက် တင်ပေးပါမယ်')
     setBusy(false)
@@ -544,9 +644,9 @@ export default function EntriesPage() {
     if (busy) return
     const bottleOnly = isBottleOnlyEntry(row)
     const reason = eReason.trim()
-    const newQty = bottleOnly ? 0 : Number(eDelivered) || 0
-    const newReturned = Number(eReturned) || 0
-    const newCash = bottleOnly ? 0 : Number(eCash) || 0
+    const newQty = bottleOnly ? 0 : parseMoneyInt(eDelivered)
+    const newReturned = parseMoneyInt(eReturned)
+    const newCash = bottleOnly ? 0 : parseMoneyInt(eCash)
     const err = validateEditEntry({
       isBottleOnly: bottleOnly,
       deliveredQty: newQty,
@@ -697,13 +797,21 @@ export default function EntriesPage() {
               ...receiverOptions,
               {
                 id: eReceivedBy,
-                name: directory?.nameOf.get(eReceivedBy) ?? '—',
+                name: directory?.nameOf.get(eReceivedBy) ?? 'အခြား ဝန်ထမ်း',
                 active: false,
               },
             ]
           : receiverOptions
-      const eQtyNum = Number(eDelivered) || 0
-      const eCashNum = Number(eCash) || 0
+      const receiverLabel = (id: string | null) =>
+        id
+          ? (editReceiverOptions.find((o) => o.id === id)?.name ??
+            directory?.nameOf.get(id) ??
+            'အခြား ဝန်ထမ်း')
+          : '—'
+      const origRecId = r.received_by ?? r.created_by ?? ''
+      const eQtyNum = bottleOnlyEdit ? 0 : parseMoneyInt(eDelivered)
+      const eRetNum = parseMoneyInt(eReturned)
+      const eCashNum = bottleOnlyEdit ? 0 : parseMoneyInt(eCash)
       const eNewAmount = eQtyNum * r.unit_price
       const editBase =
         !bottleOnlyEdit && editAgentBalance !== null
@@ -716,6 +824,45 @@ export default function EntriesPage() {
           : null
       const editAlloc =
         editBase !== null ? allocateCash(eCashNum, eNewAmount, editBase) : null
+      const editDiff = buildEditDiff([
+        {
+          label: 'လက်ခံသူ',
+          before: origRecId,
+          after: eReceivedBy,
+          format: (v) => receiverLabel(String(v || '') || null),
+        },
+        ...(!bottleOnlyEdit
+          ? [
+              {
+                label: 'ပို့သည့် ဗူး',
+                before: r.delivered_qty,
+                after: eQtyNum,
+                format: (v: string | number | null | undefined) => `${formatMoneyInput(v)} ဗူး`,
+              },
+            ]
+          : []),
+        {
+          label: 'ပြန်အပ်သည့် ဗူး',
+          before: r.returned_qty,
+          after: eRetNum,
+          format: (v) => `${formatMoneyInput(v)} ဗူး`,
+        },
+        ...(!bottleOnlyEdit
+          ? [
+              {
+                label: 'လက်ခံရရှိငွေ',
+                before: r.amount_collected + editLinkedSum,
+                after: eCashNum,
+                format: (v: string | number | null | undefined) => formatMMK(Number(v) || 0),
+              },
+            ]
+          : []),
+        {
+          label: 'မှတ်ချက်',
+          before: r.notes ?? '',
+          after: eNotes.trim(),
+        },
+      ])
 
       return (
         <div className="space-y-2.5 rounded-xl border border-stone-200 bg-stone-50/70 p-3.5 dark:border-neutral-800 dark:bg-neutral-800/40">
@@ -748,8 +895,8 @@ export default function EntriesPage() {
           {bottleOnlyEdit ? (
             <Field label="ပြန်အပ်သည့် ဗူး">
               <input
-                value={eReturned}
-                onChange={(e) => setEReturned(e.target.value.replace(/\D/g, ''))}
+                value={formatMoneyInput(eReturned)}
+                onChange={(e) => setEReturned(parseMoneyDigits(e.target.value))}
                 inputMode="numeric"
                 className={inputCls}
               />
@@ -758,24 +905,24 @@ export default function EntriesPage() {
             <div className="grid grid-cols-2 gap-2">
               <Field label="ပို့သည့် ဗူး">
                 <input
-                  value={eDelivered}
-                  onChange={(e) => setEDelivered(e.target.value.replace(/\D/g, ''))}
+                  value={formatMoneyInput(eDelivered)}
+                  onChange={(e) => setEDelivered(parseMoneyDigits(e.target.value))}
                   inputMode="numeric"
                   className={inputCls}
                 />
               </Field>
               <Field label="ပြန်အပ်သည့် ဗူး">
                 <input
-                  value={eReturned}
-                  onChange={(e) => setEReturned(e.target.value.replace(/\D/g, ''))}
+                  value={formatMoneyInput(eReturned)}
+                  onChange={(e) => setEReturned(parseMoneyDigits(e.target.value))}
                   inputMode="numeric"
                   className={inputCls}
                 />
               </Field>
               <Field label="လက်ခံရရှိငွေ (ကျပ်)">
                 <input
-                  value={eCash}
-                  onChange={(e) => setECash(e.target.value.replace(/\D/g, ''))}
+                  value={formatMoneyInput(eCash)}
+                  onChange={(e) => setECash(parseMoneyDigits(e.target.value))}
                   inputMode="numeric"
                   className={inputCls}
                 />
@@ -825,13 +972,30 @@ export default function EntriesPage() {
               className={inputCls}
             />
           </Field>
+          <div className="rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs dark:border-neutral-700 dark:bg-neutral-900">
+            {editDiff.length === 0 ? (
+              <span className="text-stone-500 dark:text-neutral-400">ပြောင်းလဲမှု မရှိပါ</span>
+            ) : (
+              <ul className="space-y-0.5 tabular-nums">
+                {editDiff.map((d) => (
+                  <li key={d.label}>
+                    <span className="font-medium">{d.label}:</span> {d.before} → {d.after}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
           {rowMsg && (
             <p className="text-sm text-red-600" role="alert">
               {rowMsg}
             </p>
           )}
           <div className="flex flex-wrap gap-2">
-            <PrimaryButton size="sm" onClick={() => saveEdit(r)} disabled={busy}>
+            <PrimaryButton
+              size="sm"
+              onClick={() => saveEdit(r)}
+              disabled={busy || editDiff.length === 0}
+            >
               သိမ်းမည်
             </PrimaryButton>
             <SecondaryButton
@@ -960,17 +1124,31 @@ export default function EntriesPage() {
                     </div>
                   ) : (
                     <div className="flex flex-wrap items-center gap-2 pt-1">
-                      <PrimaryButton
-                        size="sm"
-                        disabled={flushing}
-                        onClick={() => {
-                          markItemPending(item.id)
-                          setQueuedItems(peekAll())
-                          void flushQueue()
-                        }}
-                      >
-                        ထပ်စမ်းမည်
-                      </PrimaryButton>
+                      {item.blocked_code === 'duplicate_suspected' ? (
+                        <PrimaryButton
+                          size="sm"
+                          disabled={flushing}
+                          onClick={() => {
+                            markItemForceRetry(item.id)
+                            setQueuedItems(peekAll())
+                            void flushQueue()
+                          }}
+                        >
+                          ထပ်ထည့်မည်
+                        </PrimaryButton>
+                      ) : (
+                        <PrimaryButton
+                          size="sm"
+                          disabled={flushing}
+                          onClick={() => {
+                            markItemPending(item.id)
+                            setQueuedItems(peekAll())
+                            void flushQueue()
+                          }}
+                        >
+                          ထပ်စမ်းမည်
+                        </PrimaryButton>
+                      )}
                       <SecondaryButton
                         size="sm"
                         disabled={flushing}
@@ -1001,6 +1179,7 @@ export default function EntriesPage() {
               onClick={() => {
                 setMode('delivery')
                 setConfirming(false)
+                setDupWarning(null)
                 setMsg(null)
               }}
               className={`min-h-[44px] rounded-lg px-3 py-2 text-sm font-semibold transition ${
@@ -1017,6 +1196,7 @@ export default function EntriesPage() {
               onClick={() => {
                 setMode('bottle_only')
                 setConfirming(false)
+                setDupWarning(null)
                 setMsg(null)
               }}
               className={`min-h-[44px] rounded-lg px-3 py-2 text-sm font-semibold transition ${
@@ -1037,11 +1217,13 @@ export default function EntriesPage() {
                 onChange={(e) => {
                   setEntryDate(e.target.value)
                   setConfirming(false)
+                  setDupWarning(null)
                 }}
                 className={inputCls}
               />
             </Field>
           )}
+          {backdateBanner && <Banner tone="amber">⚠️ {backdateBanner}</Banner>}
           <Field label="ကိုယ်စားလှယ်">
             <select
               value={agentId}
@@ -1051,10 +1233,12 @@ export default function EntriesPage() {
                 if (nextAgentId !== agentId) {
                   const nextPrice =
                     agents.find((a) => a.id === nextAgentId)?.default_unit_price ?? 0
-                  setCashTouched(false)
-                  setCash((prev) => syncAutoCash(prev, qty * nextPrice, false))
+                  const reset = resetCashAutoFill(qty * nextPrice)
+                  setCashTouched(reset.cashTouched)
+                  setCash(reset.cash)
                 }
                 setConfirming(false)
+                setDupWarning(null)
               }}
               required
               className={inputCls}
@@ -1088,6 +1272,7 @@ export default function EntriesPage() {
               onChange={(e) => {
                 setReceivedBy(e.target.value)
                 setConfirming(false)
+                setDupWarning(null)
               }}
               className={inputCls}
             >
@@ -1102,10 +1287,11 @@ export default function EntriesPage() {
             <>
               <Field label="ပြန်အပ်သည့် ဗူး">
                 <input
-                  value={returned}
+                  value={formatMoneyInput(returned)}
                   onChange={(e) => {
-                    setReturned(e.target.value.replace(/\D/g, ''))
+                    setReturned(parseMoneyDigits(e.target.value))
                     setConfirming(false)
+                    setDupWarning(null)
                   }}
                   inputMode="numeric"
                   required
@@ -1126,13 +1312,14 @@ export default function EntriesPage() {
             <div className="grid grid-cols-2 gap-2.5">
               <Field label="ပို့သည့် ဗူး">
                 <input
-                  value={delivered}
+                  value={formatMoneyInput(delivered)}
                   onChange={(e) => {
-                    const nextDelivered = e.target.value.replace(/\D/g, '')
-                    const nextQty = Number(nextDelivered) || 0
+                    const nextDelivered = parseMoneyDigits(e.target.value)
+                    const nextQty = parseMoneyInt(nextDelivered)
                     setDelivered(nextDelivered)
                     setCash((prev) => syncAutoCash(prev, nextQty * price, cashTouched))
                     setConfirming(false)
+                    setDupWarning(null)
                   }}
                   inputMode="numeric"
                   required
@@ -1141,27 +1328,44 @@ export default function EntriesPage() {
               </Field>
               <Field label="ပြန်အပ်သည့် ဗူး">
                 <input
-                  value={returned}
+                  value={formatMoneyInput(returned)}
                   onChange={(e) => {
-                    setReturned(e.target.value.replace(/\D/g, ''))
+                    setReturned(parseMoneyDigits(e.target.value))
                     setConfirming(false)
+                    setDupWarning(null)
                   }}
                   inputMode="numeric"
                   className={inputCls}
                 />
               </Field>
               <Field label="လက်ခံရရှိငွေ (ကျပ်)">
-                <input
-                  value={cash}
-                  onChange={(e) => {
-                    setCash(e.target.value.replace(/\D/g, ''))
-                    setCashTouched(true)
-                    setConfirming(false)
-                  }}
-                  inputMode="numeric"
-                  placeholder="0"
-                  className={inputCls}
-                />
+                <div className="flex gap-1.5">
+                  <input
+                    value={formatMoneyInput(cash)}
+                    onChange={(e) => {
+                      setCash(parseMoneyDigits(e.target.value))
+                      setCashTouched(true)
+                      setConfirming(false)
+                      setDupWarning(null)
+                    }}
+                    inputMode="numeric"
+                    placeholder="0"
+                    className={`${inputCls} min-w-0 flex-1`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const z = applyZeroCash()
+                      setCash(z.cash)
+                      setCashTouched(z.cashTouched)
+                      setConfirming(false)
+                      setDupWarning(null)
+                    }}
+                    className="shrink-0 min-h-[48px] rounded-xl border border-stone-300 bg-stone-50 px-2.5 text-xs font-semibold text-stone-700 transition hover:bg-stone-100 active:scale-[0.98] dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-700"
+                  >
+                    ငွေမရ (0)
+                  </button>
+                </div>
               </Field>
               <Field label="ဈေးနှုန်း (၁ ဗူး)">
                 <div className="flex min-h-[48px] items-center rounded-xl border border-stone-200 bg-stone-50 px-3.5 font-medium tabular-nums dark:border-neutral-800 dark:bg-neutral-800/60">
@@ -1175,6 +1379,7 @@ export default function EntriesPage() {
             onChange={(e) => {
               setNotes(e.target.value)
               setConfirming(false)
+              setDupWarning(null)
             }}
             placeholder="မှတ်ချက် (ရှိလျှင်)"
             className={inputCls}
@@ -1307,6 +1512,14 @@ export default function EntriesPage() {
                         ? `ပိုပေးထားငွေ ${formatMMK(-alloc.resultingBalance)} ဖြစ်ပါမယ်`
                         : 'အားလုံး ရှင်းပြီးပါပြီ'}
                   </p>
+                  {abnormalCash.abnormal && abnormalCash.message && (
+                    <p
+                      role="status"
+                      className="rounded-xl border border-amber-400 bg-amber-100/80 px-3 py-2 font-semibold text-amber-900 dark:border-amber-700 dark:bg-amber-900/40 dark:text-amber-200"
+                    >
+                      ⚠️ {abnormalCash.message}
+                    </p>
+                  )}
                   {cashNum === 0 && totalDue > 0 && (
                     <p className="font-semibold text-red-600">
                       သတိ: ငွေ လုံးဝ မကောက်ရသေးပါ — {formatMMK(totalDue)} အပြည့် ကြွေး အဖြစ်
@@ -1315,11 +1528,38 @@ export default function EntriesPage() {
                   )}
                 </>
               )}
+              {dupWarning && (
+                <div
+                  role="alert"
+                  className="space-y-1.5 rounded-xl border border-amber-400 bg-amber-100/90 p-3 text-amber-900 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200"
+                >
+                  <p className="font-semibold">⚠️ {dupWarning}</p>
+                </div>
+              )}
               <div className="flex gap-2 pt-1.5">
-                <PrimaryButton disabled={busy} onClick={doInsert} className="flex-1">
-                  အတည်ပြု သိမ်းမည်
-                </PrimaryButton>
-                <SecondaryButton onClick={() => setConfirming(false)}>
+                {dupWarning ? (
+                  <PrimaryButton
+                    disabled={busy}
+                    onClick={() => void doInsert(true)}
+                    className="flex-1"
+                  >
+                    ထပ်ထည့်မည်
+                  </PrimaryButton>
+                ) : (
+                  <PrimaryButton
+                    disabled={busy}
+                    onClick={() => void doInsert(false)}
+                    className="flex-1"
+                  >
+                    အတည်ပြု သိမ်းမည်
+                  </PrimaryButton>
+                )}
+                <SecondaryButton
+                  onClick={() => {
+                    setConfirming(false)
+                    setDupWarning(null)
+                  }}
+                >
                   ပြန်ပြင်မည်
                 </SecondaryButton>
               </div>

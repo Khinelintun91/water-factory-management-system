@@ -419,7 +419,8 @@ select testkit.assert_true(
 insert into expenses (id, category_id, title, amount)
 values ('e5200000-0000-4000-8000-000000000070',
         'dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'Pack2 test exp', 1000);
-update expenses set amount = 1200 where id = 'e5200000-0000-4000-8000-000000000070';
+update expenses set amount = 1200, change_reason = 'pack2 test'
+ where id = 'e5200000-0000-4000-8000-000000000070';
 delete from expenses where id = 'e5200000-0000-4000-8000-000000000070';
 
 rollback;

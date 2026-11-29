@@ -70,10 +70,12 @@ select testkit.assert_true(
   agent_outstanding('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa') = 2950,
   'outstanding with entry + linked + standalone + entry = 2950');
 
--- Staff A deletes their own entry …001 (Rule A + same-day allow).
+-- Staff A deletes their own entry …001 (Rule A + same-day allow + L4 reason stamp).
 do $$
 declare n int;
 begin
+  update daily_entries set change_reason = 'cascade test delete 1'
+   where id = 'e3000000-0000-4000-8000-000000000001';
   delete from daily_entries
    where id = 'e3000000-0000-4000-8000-000000000001';
   get diagnostics n = row_count;
@@ -116,6 +118,8 @@ select set_config('request.jwt.claims', '{"sub":"33333333-3333-4333-8333-3333333
 do $$
 declare n int;
 begin
+  update daily_entries set change_reason = 'cascade test delete 2'
+   where id = 'e3000000-0000-4000-8000-000000000004';
   delete from daily_entries
    where id = 'e3000000-0000-4000-8000-000000000004';
   get diagnostics n = row_count;

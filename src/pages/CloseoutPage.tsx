@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { Link, useParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { friendlyError } from '../lib/friendlyError'
+import { formatMoneyInput, parseMoneyDigits } from '../lib/moneyInput'
 import {
   formatMMK,
   todayYangon,
@@ -390,8 +391,8 @@ export default function CloseoutPage() {
         </div>
         <Field label={`ပြန်အပ်ဘူး (၀ မှ ${held.toLocaleString('en-US')} အတွင်း)`}>
           <input
-            value={returned}
-            onChange={(e) => setReturned(e.target.value.replace(/\D/g, ''))}
+            value={formatMoneyInput(returned)}
+            onChange={(e) => setReturned(parseMoneyDigits(e.target.value))}
             inputMode="numeric"
             className={inputCls}
           />
@@ -427,8 +428,8 @@ export default function CloseoutPage() {
                 </Field>
                 <Field label="ပမာဏ (ကျပ်)">
                   <input
-                    value={payAmount}
-                    onChange={(e) => setPayAmount(e.target.value.replace(/\D/g, ''))}
+                    value={formatMoneyInput(payAmount)}
+                    onChange={(e) => setPayAmount(parseMoneyDigits(e.target.value))}
                     inputMode="numeric"
                     required
                     className={inputCls}
@@ -451,8 +452,8 @@ export default function CloseoutPage() {
               <div className="grid grid-cols-2 gap-2.5">
                 <Field label="ပမာဏ (ကျပ်)">
                   <input
-                    value={woAmount}
-                    onChange={(e) => setWoAmount(e.target.value.replace(/\D/g, ''))}
+                    value={formatMoneyInput(woAmount)}
+                    onChange={(e) => setWoAmount(parseMoneyDigits(e.target.value))}
                     inputMode="numeric"
                     required
                     className={inputCls}
@@ -508,8 +509,8 @@ export default function CloseoutPage() {
         )}
         <Field label="ယနေ့ အပေါင် ပေါက်ဈေး (၁ ဗူး)">
           <input
-            value={price}
-            onChange={(e) => setPrice(e.target.value.replace(/\D/g, ''))}
+            value={formatMoneyInput(price)}
+            onChange={(e) => setPrice(parseMoneyDigits(e.target.value))}
             inputMode="numeric"
             disabled={!step2Done}
             className={`${inputCls} disabled:cursor-not-allowed disabled:opacity-60`}

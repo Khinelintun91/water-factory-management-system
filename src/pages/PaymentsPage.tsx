@@ -18,6 +18,8 @@ import {
   type StaffDirectory,
 } from '../lib/staffDirectory'
 import { splitStandalonePayment } from '../lib/cashAllocation'
+import { formatMoneyInput, parseMoneyDigits, parseMoneyInt } from '../lib/moneyInput'
+import { buildEditDiff, formatBackdateBanner } from '../lib/entrySafety'
 import {
   Banner,
   DangerButton,
@@ -153,6 +155,7 @@ export default function PaymentsPage() {
   // sees a date field; every other role's payments are dated today.
   const isOwner = profile?.role === 'owner'
   const [payDate, setPayDate] = useState(todayYangon())
+  const [confirming, setConfirming] = useState(false)
 
   const agentName = useMemo(() => {
     const m = new Map(agents.map((a) => [a.id, a.name]))
@@ -169,6 +172,10 @@ export default function PaymentsPage() {
     }
     return opts
   }, [directory, profile])
+  const chosenReceiverId = receivedBy || profile?.id || ''
+  const chosenReceiverName =
+    receiverOptions.find((o) => o.id === chosenReceiverId)?.name ??
+    (profile ? personName(profile) : '—')
 
   const filteredRows = useMemo(
     () =>
@@ -266,28 +273,34 @@ export default function PaymentsPage() {
     }
   }, [agentId, balanceTick])
 
-  const amountNum = Number(amount) || 0
+  const amountNum = parseMoneyInt(amount)
   // Live preview of the auto-split against the balance loaded for the
-  // form; the save re-reads the balance fresh and re-runs the same
-  // split, so the stored labels use live numbers.
+  // form; the save re-reads the balance fresh in Postgres inside
+  // create_standalone_payment().
   const paySplit = splitStandalonePayment(amountNum, agentBalance ?? 0)
+  const backdateBanner = isOwner ? formatBackdateBanner(payDate, todayYangon()) : null
 
-  async function onAdd(e: FormEvent) {
+  function onAdd(e: FormEvent) {
     e.preventDefault()
     if (busy) return
-    setBusy(true)
     setMsg(null)
     setSaveNotice(null)
     if (!agentId) {
       setMsg('ကိုယ်စားလှယ် ရွေးပါ')
-      setBusy(false)
       return
     }
     if (amountNum <= 0) {
       setMsg('ပမာဏ ထည့်ပါ')
-      setBusy(false)
       return
     }
+    setConfirming(true)
+  }
+
+  async function doInsert() {
+    if (busy) return
+    setBusy(true)
+    setMsg(null)
+    setSaveNotice(null)
     const date = isOwner ? payDate || todayYangon() : todayYangon()
     // Atomic standalone payment split RPC (migration 0054): computes the
     // live old_debt / regular split in Postgres inside one transaction and
@@ -302,6 +315,7 @@ export default function PaymentsPage() {
     })
     if (error) {
       setMsg(friendlyError(error))
+      setConfirming(false)
       setBusy(false)
       return
     }
@@ -330,10 +344,12 @@ export default function PaymentsPage() {
     setSaveNotice(
       `သိမ်းပြီးပါပြီ — ${agentName(agentId)} · ${formatMMK(savedAmt)} (${splitSummary}) · ${balSummary}`,
     )
+    // Part 3I: reset agent selection after save; keep received_by as-is.
+    setAgentId('')
     setAmount('')
-    setReceivedBy('')
     setNotes('')
     setPayDate(todayYangon())
+    setConfirming(false)
     setBalanceTick((t) => t + 1)
     await load()
     setBusy(false)
@@ -360,7 +376,8 @@ export default function PaymentsPage() {
       setRowMsg('ပြင်ရသည့် အကြောင်းအရင်း (အနည်းဆုံး ၂ လုံး) ရေးပါ')
       return
     }
-    if ((Number(eAmount) || 0) <= 0) {
+    const newAmount = parseMoneyInt(eAmount)
+    if (newAmount <= 0) {
       setRowMsg('ပမာဏ ထည့်ပါ')
       return
     }
@@ -369,7 +386,7 @@ export default function PaymentsPage() {
     const { error } = await supabase
       .from('agent_payments')
       .update({
-        amount: Number(eAmount) || 0,
+        amount: newAmount,
         method: eMethod,
         kind: eKind,
         received_by: eReceivedBy || null,
@@ -520,11 +537,44 @@ export default function PaymentsPage() {
               ...receiverOptions,
               {
                 id: eReceivedBy,
-                name: directory?.nameOf.get(eReceivedBy) ?? '—',
+                name: directory?.nameOf.get(eReceivedBy) ?? 'အခြား ဝန်ထမ်း',
                 active: false,
               },
             ]
           : receiverOptions
+      const receiverLabel = (id: string | null) =>
+        id
+          ? (editReceiverOptions.find((o) => o.id === id)?.name ??
+            directory?.nameOf.get(id) ??
+            'အခြား ဝန်ထမ်း')
+          : '—'
+      const origRecId = r.received_by ?? r.created_by ?? ''
+      const eAmountNum = parseMoneyInt(eAmount)
+      const editDiff = buildEditDiff([
+        {
+          label: 'လက်ခံသူ',
+          before: origRecId,
+          after: eReceivedBy,
+          format: (v) => receiverLabel(String(v || '') || null),
+        },
+        {
+          label: 'ပမာဏ',
+          before: r.amount,
+          after: eAmountNum,
+          format: (v) => formatMMK(Number(v) || 0),
+        },
+        {
+          label: 'နည်းလမ်း',
+          before: r.method,
+          after: eMethod,
+          format: (v) => METHOD_LABELS[String(v)] ?? String(v ?? '—'),
+        },
+        {
+          label: 'မှတ်ချက်',
+          before: r.notes ?? '',
+          after: eNotes.trim(),
+        },
+      ])
       return (
         <div className="space-y-2.5 rounded-xl border border-stone-200 bg-stone-50/70 p-3.5 dark:border-neutral-800 dark:bg-neutral-800/40">
           <div className="flex flex-wrap items-baseline justify-between gap-1">
@@ -552,8 +602,8 @@ export default function PaymentsPage() {
           <div className="grid grid-cols-2 gap-2">
             <Field label="ပမာဏ (ကျပ်)">
               <input
-                value={eAmount}
-                onChange={(e) => setEAmount(e.target.value.replace(/\D/g, ''))}
+                value={formatMoneyInput(eAmount)}
+                onChange={(e) => setEAmount(parseMoneyDigits(e.target.value))}
                 inputMode="numeric"
                 className={inputCls}
               />
@@ -585,13 +635,30 @@ export default function PaymentsPage() {
               className={inputCls}
             />
           </Field>
+          <div className="rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs dark:border-neutral-700 dark:bg-neutral-900">
+            {editDiff.length === 0 ? (
+              <span className="text-stone-500 dark:text-neutral-400">ပြောင်းလဲမှု မရှိပါ</span>
+            ) : (
+              <ul className="space-y-0.5 tabular-nums">
+                {editDiff.map((d) => (
+                  <li key={d.label}>
+                    <span className="font-medium">{d.label}:</span> {d.before} → {d.after}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
           {rowMsg && (
             <p className="text-sm text-red-600" role="alert">
               {rowMsg}
             </p>
           )}
           <div className="flex flex-wrap gap-2">
-            <PrimaryButton size="sm" onClick={() => saveEdit(r)} disabled={busy}>
+            <PrimaryButton
+              size="sm"
+              onClick={() => saveEdit(r)}
+              disabled={busy || editDiff.length === 0}
+            >
               သိမ်းမည်
             </PrimaryButton>
             <SecondaryButton
@@ -646,15 +713,22 @@ export default function PaymentsPage() {
                 type="date"
                 value={payDate}
                 max={todayYangon()}
-                onChange={(e) => setPayDate(e.target.value)}
+                onChange={(e) => {
+                  setPayDate(e.target.value)
+                  setConfirming(false)
+                }}
                 className={inputCls}
               />
             </Field>
           )}
+          {backdateBanner && <Banner tone="amber">⚠️ {backdateBanner}</Banner>}
           <Field label="ကိုယ်စားလှယ်">
             <select
               value={agentId}
-              onChange={(e) => setAgentId(e.target.value)}
+              onChange={(e) => {
+                setAgentId(e.target.value)
+                setConfirming(false)
+              }}
               required
               className={inputCls}
             >
@@ -679,7 +753,10 @@ export default function PaymentsPage() {
           <Field label="လက်ခံသူ">
             <select
               value={receivedBy || profile?.id || ''}
-              onChange={(e) => setReceivedBy(e.target.value)}
+              onChange={(e) => {
+                setReceivedBy(e.target.value)
+                setConfirming(false)
+              }}
               className={inputCls}
             >
               {receiverOptions.map((o) => (
@@ -692,8 +769,11 @@ export default function PaymentsPage() {
           <div className="grid grid-cols-2 gap-2.5">
             <Field label="ပမာဏ (ကျပ်)">
               <input
-                value={amount}
-                onChange={(e) => setAmount(e.target.value.replace(/\D/g, ''))}
+                value={formatMoneyInput(amount)}
+                onChange={(e) => {
+                  setAmount(parseMoneyDigits(e.target.value))
+                  setConfirming(false)
+                }}
                 inputMode="numeric"
                 required
                 className={inputCls}
@@ -702,7 +782,10 @@ export default function PaymentsPage() {
             <Field label="နည်းလမ်း">
               <select
                 value={method}
-                onChange={(e) => setMethod(e.target.value)}
+                onChange={(e) => {
+                  setMethod(e.target.value)
+                  setConfirming(false)
+                }}
                 className={inputCls}
               >
                 <option value="cash">ငွေသား</option>
@@ -713,8 +796,7 @@ export default function PaymentsPage() {
             </Field>
           </div>
           {/* Live result, in one plain sentence: what this amount will
-              leave behind once saved. Computed from the balance shown
-              in the form; the save re-reads it fresh before splitting. */}
+              leave behind once saved. */}
           {agentId !== '' && amountNum > 0 && agentBalance !== null && (
             <p
               className={`text-sm font-medium ${
@@ -732,7 +814,10 @@ export default function PaymentsPage() {
           )}
           <input
             value={notes}
-            onChange={(e) => setNotes(e.target.value)}
+            onChange={(e) => {
+              setNotes(e.target.value)
+              setConfirming(false)
+            }}
             placeholder="မှတ်ချက် (ရှိလျှင်)"
             className={inputCls}
           />
@@ -741,11 +826,49 @@ export default function PaymentsPage() {
               {msg}
             </p>
           )}
-          <div className="max-md:sticky max-md:bottom-[calc(5.75rem_+_env(safe-area-inset-bottom))] max-md:z-10 max-md:-mx-4 max-md:border-t max-md:border-stone-200/90 max-md:bg-white/95 max-md:px-4 max-md:py-2.5 max-md:backdrop-blur dark:max-md:border-neutral-800 dark:max-md:bg-neutral-900/95">
-            <PrimaryButton type="submit" disabled={busy} className="w-full">
-              သိမ်းရန်
-            </PrimaryButton>
-          </div>
+          {!confirming && (
+            <div className="max-md:sticky max-md:bottom-[calc(5.75rem_+_env(safe-area-inset-bottom))] max-md:z-10 max-md:-mx-4 max-md:border-t max-md:border-stone-200/90 max-md:bg-white/95 max-md:px-4 max-md:py-2.5 max-md:backdrop-blur dark:max-md:border-neutral-800 dark:max-md:bg-neutral-900/95">
+              <PrimaryButton type="submit" disabled={busy || amountNum <= 0} className="w-full">
+                သိမ်းရန်
+              </PrimaryButton>
+            </div>
+          )}
+          {confirming && agentId && amountNum > 0 && (
+            <div className="space-y-2 rounded-2xl border-2 border-accent-400 bg-accent-50 p-4 text-sm dark:border-accent-700 dark:bg-amber-950/30">
+              <div className="text-base font-bold">သိမ်းမည့် အချက်အလက် စစ်ဆေးပါ</div>
+              <p className="leading-relaxed">
+                <span className="font-semibold">{agentName(agentId)}</span> ထံမှ{' '}
+                <span className="font-bold tabular-nums">{formatMMK(amountNum)}</span> (
+                <span className="tabular-nums">{amountNum.toLocaleString('en-US')}</span> ကျပ်) ကို{' '}
+                {METHOD_LABELS[method] ?? method} ဖြင့်{' '}
+                <span className="font-semibold">{chosenReceiverName}</span> လက်ခံမှတ်တမ်းတင်ပါမည်။
+              </p>
+              {isOwner && (
+                <p className="text-xs opacity-80 tabular-nums">ရက်စွဲ: {payDate}</p>
+              )}
+              {agentBalance !== null && (
+                <p
+                  className={`font-semibold tabular-nums ${
+                    paySplit.resultingBalance > 0 ? 'text-red-600 dark:text-red-400' : ''
+                  }`}
+                >
+                  {paySplit.resultingBalance > 0
+                    ? `လက်ကျန်: ကျန်ပေးရန် ${formatMMK(paySplit.resultingBalance)} ကျန်ပါမယ်`
+                    : paySplit.resultingBalance < 0
+                      ? `လက်ကျန်: ကြွေးရှင်းပြီး ပိုပေးထားငွေ ${formatMMK(-paySplit.resultingBalance)} ဖြစ်ပါမယ်`
+                      : 'လက်ကျန်: ကြွေးဟောင်း အကုန် ရှင်းပါမယ်'}
+                </p>
+              )}
+              <div className="flex gap-2 pt-1">
+                <PrimaryButton disabled={busy} onClick={doInsert} className="flex-1">
+                  အတည်ပြုမည်
+                </PrimaryButton>
+                <SecondaryButton onClick={() => setConfirming(false)}>
+                  ပြန်ပြင်မည်
+                </SecondaryButton>
+              </div>
+            </div>
+          )}
         </form>
       )}
 

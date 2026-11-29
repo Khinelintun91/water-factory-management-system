@@ -191,6 +191,25 @@ describe('friendlyError', () => {
     )
   })
 
+  it('translates Package C error codes (method CHECK, expenses > 0, invalid_receiver, agent_inactive)', () => {
+    expect(
+      friendlyError({
+        message: 'new row for relation "agent_payments" violates check constraint "agent_payments_method_check"',
+      }),
+    ).toBe('ငွေပေးချေမှု နည်းလမ်း မမှန်ပါ — ငွေသား / KBZPay / WavePay / ဘဏ် ရွေးပါ')
+    expect(
+      friendlyError({
+        message: 'new row for relation "expenses" violates check constraint "expenses_amount_positive"',
+      }),
+    ).toBe('ပမာဏ 0 ထက် ကြီးရပါမယ်')
+    expect(
+      friendlyError({ message: 'invalid_receiver: receiver must be an active staff, manager, or owner profile' }),
+    ).toBe('လက်ခံသူ ရွေးချယ်မှု မမှန်ပါ — ဝန်ထမ်း/စီမံသူ အကောင့် ရွေးပါ')
+    expect(
+      friendlyError({ message: 'agent_inactive: cannot record entry for an inactive agent' }),
+    ).toBe('ဒီ ကိုယ်စားလှယ်ကို ခဏရပ်ထားပါတယ် — စာရင်း သွင်း၍ မရပါ')
+  })
+
   it('passes through a message that is already Burmese', () => {
     expect(friendlyError({ message: 'တစ်ခုခု မှားနေပါတယ်' })).toBe('တစ်ခုခု မှားနေပါတယ်')
   })

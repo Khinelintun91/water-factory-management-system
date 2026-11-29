@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase'
 import { friendlyError } from '../lib/friendlyError'
 import { fetchAll } from '../lib/fetchAll'
 import { formatMMK, personName, todayYangon, type Agent } from '../lib/types'
+import { formatMoneyInput, parseMoneyDigits, parseMoneyInt } from '../lib/moneyInput'
 import {
   Card,
   CardTitle,
@@ -618,7 +619,7 @@ export default function ReportsPage() {
       setWoMsg('ကိုယ်စားလှယ် ရွေးပါ')
       return
     }
-    const amount = Number(woAmount)
+    const amount = parseMoneyInt(woAmount)
     if (!Number.isInteger(amount) || amount <= 0) {
       setWoMsg('ပမာဏကို မှန်ကန်သော ကိန်းပြည့် ထည့်ပါ')
       return
@@ -1016,7 +1017,7 @@ export default function ReportsPage() {
                   {employeePerf.map((r) => (
                     <tr key={r.id} className="border-b border-stone-100 last:border-0 dark:border-neutral-800/70">
                       <td className="py-2 pr-2 font-medium">
-                        {profileNameById.get(r.id) ?? '—'}
+                        {profileNameById.get(r.id) ?? 'အခြား ဝန်ထမ်း'}
                       </td>
                       <td className="py-2 pr-2 text-right tabular-nums">{r.bottles}</td>
                       <td className="py-2 pr-2 text-right tabular-nums">{formatMMK(r.cash)}</td>
@@ -1065,12 +1066,10 @@ export default function ReportsPage() {
               </Field>
               <Field label="ပမာဏ (ကျပ်)">
                 <input
-                  type="number"
+                  type="text"
                   inputMode="numeric"
-                  min={1}
-                  step={1}
-                  value={woAmount}
-                  onChange={(e) => setWoAmount(e.target.value)}
+                  value={formatMoneyInput(woAmount)}
+                  onChange={(e) => setWoAmount(parseMoneyDigits(e.target.value))}
                   className={inputCls}
                 />
               </Field>
@@ -1113,7 +1112,7 @@ export default function ReportsPage() {
                       <td className="py-2 pr-2 text-right tabular-nums">{formatMMK(w.amount)}</td>
                       <td className="py-2 pr-2">{w.note}</td>
                       <td className="py-2 text-right">
-                        {w.created_by ? (profileNameById.get(w.created_by) ?? '—') : '—'}
+                        {w.created_by ? (profileNameById.get(w.created_by) ?? 'အခြား ဝန်ထမ်း') : '—'}
                       </td>
                     </tr>
                   ))}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { supabase } from '../lib/supabase'
 import { friendlyError } from '../lib/friendlyError'
+import { formatMoneyInput, parseMoneyDigits } from '../lib/moneyInput'
 import { fetchAll } from '../lib/fetchAll'
 import {
   formatMMK,
@@ -445,8 +446,8 @@ function PayrollCard({
       <div className="flex items-end gap-2">
         <Field label="လစဉ် အခြေခံလစာ (ကျပ်)" className="flex-1">
           <input
-            value={salaryValue}
-            onChange={(e) => setSalaryDraft(e.target.value.replace(/\D/g, ''))}
+            value={formatMoneyInput(salaryValue)}
+            onChange={(e) => setSalaryDraft(parseMoneyDigits(e.target.value))}
             inputMode="numeric"
             className={inputCls}
           />
@@ -532,8 +533,8 @@ function PayrollCard({
           <form onSubmit={addBonus} className="grid grid-cols-2 gap-2.5">
             <Field label="ပမာဏ (ကျပ်)">
               <input
-                value={bonusAmount}
-                onChange={(e) => setBonusAmount(e.target.value.replace(/\D/g, ''))}
+                value={formatMoneyInput(bonusAmount)}
+                onChange={(e) => setBonusAmount(parseMoneyDigits(e.target.value))}
                 inputMode="numeric"
                 required
                 className={inputCls}
@@ -624,8 +625,8 @@ function PayrollCard({
           </Field>
           <Field label="ပမာဏ (ကျပ်)">
             <input
-              value={advAmount}
-              onChange={(e) => setAdvAmount(e.target.value.replace(/\D/g, ''))}
+              value={formatMoneyInput(advAmount)}
+              onChange={(e) => setAdvAmount(parseMoneyDigits(e.target.value))}
               inputMode="numeric"
               required
               className={inputCls}
@@ -644,8 +645,8 @@ function PayrollCard({
           {advMode === 'monthly' ? (
             <Field label="လစဉ် ဖြတ်မည့် ပမာဏ (ကျပ်)">
               <input
-                value={advInstallment}
-                onChange={(e) => setAdvInstallment(e.target.value.replace(/\D/g, ''))}
+                value={formatMoneyInput(advInstallment)}
+                onChange={(e) => setAdvInstallment(parseMoneyDigits(e.target.value))}
                 inputMode="numeric"
                 required
                 className={inputCls}

@@ -318,13 +318,23 @@ function Dashboard() {
   const staffView = ['owner', 'manager', 'co_owner', 'staff'].some(
     (r) => roles.includes(r) || profile?.role === r,
   )
+  // L3 (1): expenses table is OM-only in RLS; staff cannot read it, so skip
+  // fetching it and hide the expense/net-cash tiles instead of showing "0 ကျပ်".
+  const canSeeExpenses =
+    roles.includes('owner') ||
+    roles.includes('manager') ||
+    profile?.role === 'owner' ||
+    profile?.role === 'manager' ||
+    profile?.role === 'co_owner'
 
   const load = useCallback(async (d: string) => {
     try {
       const [en, pm, ex, profs] = await Promise.all([
         fetchDay<DayEntry>('daily_entries', 'delivered_qty, returned_qty, amount, amount_collected, created_by', 'entry_date', d),
         fetchDay<DayPayment>('agent_payments', 'amount, created_by', 'payment_date', d),
-        fetchDay<{ amount: number }>('expenses', 'amount', 'expense_date', d),
+        canSeeExpenses
+          ? fetchDay<{ amount: number }>('expenses', 'amount', 'expense_date', d)
+          : Promise.resolve<{ amount: number }[]>([]),
         supabase.from('profiles').select('id, username, display_name'),
       ])
       setEntries(en)
@@ -342,7 +352,7 @@ function Dashboard() {
       setMsg(friendlyError(err))
     }
     setLoading(false)
-  }, [])
+  }, [canSeeExpenses])
 
   useEffect(() => {
     setLoading(true)
@@ -390,7 +400,7 @@ function Dashboard() {
     const m = new Map<string, EmpSummary>()
     const blank = (id: string): EmpSummary => ({
       id,
-      name: names.get(id) ?? '—',
+      name: id === 'unknown' ? '—' : (names.get(id) ?? 'အခြား ဝန်ထမ်း'),
       trips: 0,
       out: 0,
       in: 0,
@@ -469,12 +479,16 @@ function Dashboard() {
                 className="col-span-2 md:col-span-1"
                 value={<AnimMoney value={netCash} />}
               />
-              <StatCard label="အသုံးစရိတ်" value={<AnimMoney value={expenseTotal} />} />
-              <StatCard
-                label="အသားတင် ငွေ"
-                tone={netCashAfterExpenses < 0 ? 'danger' : 'brand'}
-                value={<AnimMoney value={netCashAfterExpenses} />}
-              />
+              {canSeeExpenses && (
+                <>
+                  <StatCard label="အသုံးစရိတ်" value={<AnimMoney value={expenseTotal} />} />
+                  <StatCard
+                    label="အသားတင် ငွေ"
+                    tone={netCashAfterExpenses < 0 ? 'danger' : 'brand'}
+                    value={<AnimMoney value={netCashAfterExpenses} />}
+                  />
+                </>
+              )}
             </div>
             {/* Narrow phones: one full-width row each, icon beside the
                 label, so the wording stays on one line. sm+ is wide
