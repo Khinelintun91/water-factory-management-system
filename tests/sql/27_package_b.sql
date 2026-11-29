@@ -488,6 +488,39 @@ select testkit.assert_true(
     ((now() at time zone 'Asia/Yangon')::date - 1)) ->> 'entry_id') is not null,
   '6f: owner backdate to unlocked date succeeds through create_entry_with_payment');
 
+-- 6g: Spoofed p_unit_price (0 and 999999) is ignored; agents.default_unit_price (300) wins
+--     for both charge_today and the booked daily_entries.unit_price / amount.
+select set_config('request.jwt.claims', '{"sub":"33333333-3333-4333-8333-333333333333"}', true);
+do $$
+declare
+  v_r0   jsonb;
+  v_id0  uuid;
+  v_rhi  jsonb;
+  v_idhi uuid;
+begin
+  v_r0 := create_entry_with_payment(
+    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 2, 0, 0, 600,
+    '33333333-3333-4333-8333-333333333333', 'spoof zero price');
+  v_id0 := (v_r0 ->> 'entry_id')::uuid;
+  perform testkit.assert_true(
+    (v_r0 ->> 'charge_today')::bigint = 600
+    and (v_r0 ->> 'paid_today')::bigint = 600
+    and exists (select 1 from daily_entries
+                 where id = v_id0 and unit_price = 300 and amount = 600),
+    '6g-1: spoofed p_unit_price=0 is ignored; agents.default_unit_price (300) is booked');
+
+  v_rhi := create_entry_with_payment(
+    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 2, 0, 999999, 600,
+    '33333333-3333-4333-8333-333333333333', 'spoof huge price');
+  v_idhi := (v_rhi ->> 'entry_id')::uuid;
+  perform testkit.assert_true(
+    (v_rhi ->> 'charge_today')::bigint = 600
+    and (v_rhi ->> 'paid_today')::bigint = 600
+    and exists (select 1 from daily_entries
+                 where id = v_idhi and unit_price = 300 and amount = 600),
+    '6g-2: spoofed p_unit_price=999999 is ignored; agents.default_unit_price (300) is booked');
+end $$;
+
 rollback;
 reset role;
 

@@ -13542,8 +13542,10 @@ begin
     select * into v_agent from public.agents where id = p_agent_id;
   end if;
 
-  -- Compute allocation using authoritative agent unit_price (matching
-  -- entries_before_write) and live agent_outstanding BEFORE this entry.
+  -- p_unit_price is intentionally ignored for real agents: entries_before_write()
+  -- unconditionally snapshots agents.default_unit_price server-side on INSERT
+  -- (blocking staff price spoofing and keeping RPC cash allocation in sync with
+  -- the booked daily_entries row).
   v_unit_price := coalesce(v_agent.default_unit_price, p_unit_price, 0);
 
   if coalesce(p_delivered_qty, 0) = 0 then
