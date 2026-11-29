@@ -132,6 +132,7 @@ export default function AgentDetailPage() {
   const [dmgQty, setDmgQty] = useState('')
   const [dmgDate, setDmgDate] = useState(todayYangon())
   const [dmgNote, setDmgNote] = useState('')
+  const [chargeNotice, setChargeNotice] = useState<string | null>(null)
   const [confirmChargeId, setConfirmChargeId] = useState<string | null>(null)
 
   const load = useCallback(async () => {
@@ -223,14 +224,17 @@ export default function AgentDetailPage() {
         depAmount: serverStats.depAmount,
       }
     }
-    const held = entries.reduce((s, e) => s + e.delivered_qty - e.returned_qty, 0)
+    const destroyedBottles = charges
+      .filter((c) => c.destroys_bottle)
+      .reduce((s, c) => s + c.qty, 0)
+    const held = entries.reduce((s, e) => s + e.delivered_qty - e.returned_qty, 0) - destroyedBottles
     const sales = entries.reduce((s, e) => s + e.amount, 0)
     const cash = entries.reduce((s, e) => s + (e.amount_collected ?? 0), 0)
     const paid = payments.reduce((s, p) => s + p.amount, 0)
     const depBottles = deposits.reduce((s, d) => s + d.bottles, 0)
     const depAmount = deposits.reduce((s, d) => s + d.amount, 0)
     return { held, sales, collected: cash + paid, depBottles, depAmount }
-  }, [serverStats, entries, payments, deposits])
+  }, [serverStats, entries, payments, deposits, charges])
 
   const canDeliver = useMemo(() => {
     if (!agent) return '—'
@@ -290,16 +294,15 @@ export default function AgentDetailPage() {
     e.preventDefault()
     if (!id) return
     setMsg(null)
+    setChargeNotice(null)
     const item = damageItems.find((it) => it.id === dmgItemId)
     if (!item) {
       setMsg('ပစ္စည်း ရွေးပါ')
       return
     }
     const qty = Number(dmgQty) || 0
-    // item_name / unit_price / total are NOT NULL columns, so the client
-    // sends the item's current values — the BEFORE INSERT trigger
-    // (damage_charge_snapshot) re-reads the item row and overwrites all
-    // three, so what is stored is always the item's price at save time.
+    // item_name / unit_price / destroys_bottle / total are overwritten in
+    // damage_charge_snapshot() from the item row at save time.
     const { error } = await supabase.from('agent_damage_charges').insert({
       agent_id: id,
       item_id: item.id,
@@ -316,11 +319,19 @@ export default function AgentDetailPage() {
     }
     setDmgQty('')
     setDmgNote('')
+    if (item.destroys_bottle) {
+      setChargeNotice(
+        `ပျက်စီးမှု မှတ်တမ်းတင်ပြီးပါပြီ — စက်ရုံဗူးစုစုပေါင်း နှင့် ကိုယ်စားလှယ်လက်ကျန် −${qty.toLocaleString('en-US')} ဗူး အလိုအလျောက် လျှော့ပြီးပါပြီ — စတော့စာမျက်နှာတွင် ထပ်မံလျှော့ရန် မလိုပါ`,
+      )
+    } else {
+      setChargeNotice('ပျက်စီးမှု မှတ်တမ်းတင်ပြီးပါပြီ')
+    }
     await load()
   }
 
   async function onDeleteCharge(chargeId: string) {
     setMsg(null)
+    setChargeNotice(null)
     const { error } = await supabase.from('agent_damage_charges').delete().eq('id', chargeId)
     if (error) {
       setMsg(friendlyError(error))
@@ -623,6 +634,11 @@ export default function AgentDetailPage() {
 
       <Card>
         <CardTitle>ပျက်စီးမှု မှတ်တမ်းများ</CardTitle>
+        {chargeNotice && (
+          <p className="mt-2 rounded-xl border border-brand-200 bg-brand-50/70 px-3 py-2 text-sm text-brand-900 dark:border-brand-900 dark:bg-brand-950/40 dark:text-brand-100">
+            {chargeNotice}
+          </p>
+        )}
         <ul className="divide-y divide-stone-100 dark:divide-neutral-800">
           {charges.map((c) => (
             <li key={c.id} className="py-2 text-sm">
@@ -634,6 +650,7 @@ export default function AgentDetailPage() {
               </div>
               <div className="opacity-75">
                 တစ်ခုဈေး {formatMMK(c.unit_price)}
+                {c.destroys_bottle ? ' · ဗူးစာရင်းလျှော့ပြီး' : ''}
                 {c.note ? ` · ${c.note}` : ''}
               </div>
               {isOwner && !closed && isTodayYangon(c.created_at) &&
@@ -688,6 +705,7 @@ export default function AgentDetailPage() {
                     {damageItems.map((it) => (
                       <option key={it.id} value={it.id}>
                         {it.name} — {formatMMK(it.unit_price)}
+                        {it.destroys_bottle ? ' (ဗူးစာရင်းလျှော့မည်)' : ''}
                       </option>
                     ))}
                   </select>

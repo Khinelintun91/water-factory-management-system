@@ -54,6 +54,7 @@ export default function MyPage() {
   const [charges, setCharges] = useState<AgentDamageCharge[]>([])
   const [writeOffTotal, setWriteOffTotal] = useState(0)
   const [depositTotal, setDepositTotal] = useState(0)
+  const [serverHeld, setServerHeld] = useState<number | null>(null)
   const [agent, setAgent] = useState<Agent | null>(null)
   const [directory, setDirectory] = useState<StaffDirectory | null>(null)
   const [cardTier, setCardTier] = useState<{ tier: FaceTier; lifetimeSales: number } | null>(null)
@@ -61,8 +62,9 @@ export default function MyPage() {
   const [loadError, setLoadError] = useState(false)
   const [monthFilter, setMonthFilter] = useState('all')
   // Per-record dispute filing (live old-app parity): an agent can flag one
-  // specific delivery/payment row from this page. filedKeys is session-only
-  // state — a successful insert flips that row's button to its filed state.
+  // specific delivery/payment/damage row from this page. filedKeys is
+  // session-only state — a successful insert flips that row's button to its
+  // filed state.
   const [disputeKey, setDisputeKey] = useState<string | null>(null)
   const [disputeText, setDisputeText] = useState('')
   const [disputeMsg, setDisputeMsg] = useState<string | null>(null)
@@ -89,7 +91,7 @@ export default function MyPage() {
       // left every total at zero. With the filter, Postgres drives the query
       // from the (agent_id, date) index and only this agent's rows are ever
       // touched. RLS still applies on top, so access is unchanged.
-      const [en, pm, wo, dep, ag, ct, dir, dc] = await Promise.all([
+      const [en, pm, wo, dep, ag, ct, dir, dc, detailStats] = await Promise.all([
         fetchAll<DailyEntry>((from, to) =>
           supabase
             .from('daily_entries')
@@ -137,6 +139,7 @@ export default function MyPage() {
             .order('created_at', { ascending: false })
             .range(from, to),
         ),
+        supabase.rpc('agent_detail_stats', { p_agent: agentId }),
       ])
       if (runRef.current !== run) return
       setEntries(en)
@@ -145,6 +148,8 @@ export default function MyPage() {
       setDirectory(dir)
       setWriteOffTotal(wo.reduce((s, w) => s + w.amount, 0))
       setDepositTotal(dep.reduce((s, d) => s + d.amount, 0))
+      const statsObj = (detailStats.data ?? null) as { held?: number } | null
+      setServerHeld(typeof statsObj?.held === 'number' ? statsObj.held : null)
       setAgent((ag.data ?? null) as Agent | null)
       const tierRows = (ct.data ?? []) as { tier: FaceTier; lifetime_sales: number }[]
       setCardTier(
@@ -208,7 +213,12 @@ export default function MyPage() {
   // agent_outstanding() since migration 0042, so they are added here
   // for the same reason.
   const owed = Math.max(0, lifetimeDue - totalPayments - writeOffTotal + damageTotal)
-  const held = entries.reduce((s, r) => s + (r.delivered_qty - r.returned_qty), 0)
+  // Canonical held bottles from server agent_held() via agent_detail_stats
+  // (migration 0053): accounts for destroyed bottles and settlements.
+  const held =
+    serverHeld ??
+    entries.reduce((s, r) => s + (r.delivered_qty - r.returned_qty), 0) -
+      charges.filter((c) => c.destroys_bottle).reduce((s, c) => s + c.qty, 0)
 
   // A closed (settled) agent keeps their history visible, but balances are
   // presented as settled zeroes, as the old app did.
@@ -242,7 +252,7 @@ export default function MyPage() {
 
   async function submitDispute(target: {
     key: string
-    kind: 'entry' | 'payment'
+    kind: 'entry' | 'payment' | 'damage'
     recordId: string
     recordDate: string
     summary: string
@@ -256,10 +266,9 @@ export default function MyPage() {
     setDisputeBusy(true)
     setDisputeMsg(null)
     // Same insert path as DisputesPage's agent form (RLS scopes the insert
-    // to this agent); kind 'entry'/'payment' pins the dispute to the
+    // to this agent); kind 'entry'/'payment'/'damage' pins the dispute to the
     // specific row so owner/manager see exactly which record is being
-    // questioned. (The disputes_kind_check constraint allows only those
-    // two values — a generic 'record' kind is rejected by the database.)
+    // questioned (disputes_kind_check extended with 'damage' in 0053).
     const { error } = await supabase.from('disputes').insert({
       agent_id: agentId,
       kind: target.kind,
@@ -286,7 +295,7 @@ export default function MyPage() {
    *  disabled filed state after a successful submit this session. */
   function renderDispute(target: {
     key: string
-    kind: 'entry' | 'payment'
+    kind: 'entry' | 'payment' | 'damage'
     recordId: string
     recordDate: string
     summary: string
@@ -591,8 +600,18 @@ export default function MyPage() {
                   </div>
                   <div className="mt-0.5 text-stone-500 dark:text-neutral-400">
                     တစ်ခုဈေး {formatMMK(r.unit_price)}
+                    {r.destroys_bottle ? ' · ဗူးစာရင်းလျှော့ပြီး' : ''}
                     {r.note ? ` · ${r.note}` : ''}
                   </div>
+                  {renderDispute({
+                    key: `damage:${r.id}`,
+                    kind: 'damage',
+                    recordId: r.id,
+                    recordDate: r.charge_date,
+                    summary:
+                      `${r.charge_date} · ${r.item_name} × ${r.qty.toLocaleString('en-US')} · ${formatMMK(r.total)}` +
+                      (r.note ? ` · ${r.note}` : ''),
+                  })}
                 </li>
               ))}
               {visibleCharges.length === 0 && (

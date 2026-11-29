@@ -60,11 +60,12 @@ export interface WriteOff {
   updated_at: string
 }
 
-/** One row of the owner's shared damage price list (migration 0042). */
+/** One row of the owner's shared damage price list (migration 0042 + 0053). */
 export interface DamageItem {
   id: string
   name: string
   unit_price: number
+  destroys_bottle: boolean
   active: boolean
   created_by: string | null
   created_at: string
@@ -72,17 +73,18 @@ export interface DamageItem {
 }
 
 /**
- * A damage charge against one agent (migration 0042). item_name and
- * unit_price are snapshots taken from the item row at charge time;
- * total = qty × unit_price snapshot, stored. Counts into
- * agent_outstanding().
+ * A damage charge against one agent (migration 0042 + 0053). item_name,
+ * unit_price, and destroys_bottle are snapshots taken from the item row at
+ * charge time; total = qty × unit_price snapshot, stored. Counts into
+ * agent_outstanding() and (when destroys_bottle) reduces fleet & agent_held.
  */
 export interface AgentDamageCharge {
   id: string
   agent_id: string
-  item_id: string | null
+  item_id: string
   item_name: string
   unit_price: number
+  destroys_bottle: boolean
   qty: number
   total: number
   charge_date: string
@@ -90,6 +92,77 @@ export interface AgentDamageCharge {
   created_by: string | null
   created_at: string
   updated_at: string
+}
+
+export type FleetEventKind =
+  | 'opening'
+  | 'purchase'
+  | 'factory_loss'
+  | 'agent_damage_loss'
+  | 'agent_loss_waived'
+  | 'closeout_missing'
+  | 'count_writeoff'
+  | 'count_surplus'
+
+export interface FleetEvent {
+  id: string
+  kind: FleetEventKind
+  qty: number
+  agent_id: string | null
+  source_damage_charge_id: string | null
+  source_count_id: string | null
+  reason: string
+  event_date: string
+  created_by: string | null
+  created_at: string
+}
+
+export type BottleCountStatus =
+  | 'matched'
+  | 'open'
+  | 'resolved_recount'
+  | 'resolved_writeoff'
+  | 'superseded'
+
+export interface BottleCount {
+  id: string
+  counted_at: string
+  filled_count: number
+  empty_count: number
+  expected_at_factory: number
+  diff: number
+  status: BottleCountStatus
+  resolved_by: string | null
+  resolved_at: string | null
+  resolution_note: string | null
+  created_by: string | null
+  created_at: string
+}
+
+export interface PausedHoldingAgent {
+  id: string
+  name: string
+  held: number
+}
+
+export interface BottleStockSummary {
+  initialized: boolean
+  fleet_total: number
+  with_agents: number
+  at_factory: number
+  last_count_id: string | null
+  last_count_filled: number | null
+  last_count_empty: number | null
+  last_count_at: string | null
+  last_count_status: BottleCountStatus | null
+  last_count_diff: number | null
+  open_discrepancy: boolean
+  open_count_id: string | null
+  open_diff: number | null
+  counts_stale: boolean
+  since_count_delivered: number
+  since_count_returned: number
+  paused_holding: PausedHoldingAgent[]
 }
 
 export interface AgentSettlement {

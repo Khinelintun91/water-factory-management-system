@@ -14,6 +14,7 @@ import {
   type AgentDamageCharge,
   type AgentDeposit,
   type AgentPayment,
+  type BottleStockSummary,
   type DailyEntry,
   type DamageItem,
 } from '../lib/types'
@@ -638,7 +639,7 @@ function AgentHome() {
     }
     try {
       const today = todayYangon()
-      const [en, pm, dep, ag, out, ct, dir, di, dc] = await Promise.all([
+      const [en, pm, dep, ag, out, ct, dir, di, dc, detailStats] = await Promise.all([
         fetchAll<Pick<DailyEntry, 'id' | 'entry_date' | 'created_at' | 'delivered_qty' | 'returned_qty' | 'amount' | 'amount_collected' | 'created_by' | 'received_by'>>(
           (from, to) =>
             supabase
@@ -680,16 +681,23 @@ function AgentHome() {
             .order('created_at', { ascending: false })
             .range(from, to),
         ),
+        supabase.rpc('agent_detail_stats', { p_agent: agentId }),
       ])
       setDamageItems((di.data ?? []) as DamageItem[])
       setDamageCharges(dc)
       setDamageTotal(dc.reduce((s, c) => s + Number(c.total), 0))
       const mine = en.filter((e) => e.entry_date === today)
+      const detailObj = (detailStats.data ?? null) as { held?: number } | null
+      const canonicalHeld =
+        typeof detailObj?.held === 'number'
+          ? detailObj.held
+          : en.reduce((s, e) => s + e.delivered_qty - e.returned_qty, 0) -
+            dc.filter((c) => c.destroys_bottle).reduce((s, c) => s + c.qty, 0)
       setFigs({
         todayOut: mine.reduce((s, e) => s + e.delivered_qty, 0),
         todayIn: mine.reduce((s, e) => s + e.returned_qty, 0),
         todaySales: mine.reduce((s, e) => s + Number(e.amount), 0),
-        held: en.reduce((s, e) => s + e.delivered_qty - e.returned_qty, 0),
+        held: canonicalHeld,
         depBottles: dep.reduce((s, d) => s + d.bottles, 0),
         depTotal: dep.reduce((s, d) => s + Number(d.amount), 0),
         outstanding: typeof out.data === 'number' ? out.data : 0,
@@ -969,9 +977,72 @@ function AgentHome() {
   )
 }
 
+function BottleStockSummaryCard() {
+  const [summary, setSummary] = useState<BottleStockSummary | null>(null)
+  const [loaded, setLoaded] = useState(false)
+
+  useEffect(() => {
+    let alive = true
+    supabase.rpc('bottle_stock_summary').then(({ data, error }) => {
+      if (!alive) return
+      if (!error && Array.isArray(data) && data[0]) {
+        setSummary(data[0] as BottleStockSummary)
+      } else if (!error && data && !Array.isArray(data)) {
+        setSummary(data as BottleStockSummary)
+      }
+      setLoaded(true)
+    })
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  if (!loaded || !summary) return null
+
+  const needsAttention = !summary.initialized || summary.counts_stale || summary.open_discrepancy
+
+  return (
+    <Link
+      to="/inventory"
+      className="block rounded-2xl border border-stone-200/90 bg-white px-4 py-3.5 shadow-card transition hover:border-brand-400 active:scale-[0.99] dark:border-neutral-800 dark:bg-neutral-900 dark:hover:border-brand-700"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-2 text-sm font-semibold">
+          <NavIcon to="/inventory" className="h-4 w-4 shrink-0 text-brand-700 dark:text-brand-300" />
+          <span>ဗူးလက်ကျန်စာရင်း</span>
+          {needsAttention && (
+            <span
+              className="inline-block h-2.5 w-2.5 rounded-full bg-amber-500"
+              aria-label="သတိပြုရန် ရှိသည်"
+            />
+          )}
+        </span>
+        <span className="text-xs font-medium text-brand-700 dark:text-brand-300">ကြည့်ရန် →</span>
+      </div>
+      {summary.initialized ? (
+        <p className="mt-1.5 text-sm tabular-nums text-stone-700 dark:text-neutral-200">
+          ဗူးစုစုပေါင်း{' '}
+          <strong className="font-bold">{summary.fleet_total.toLocaleString('en-US')}</strong> ·{' '}
+          ကိုယ်စားလှယ်{' '}
+          <strong className="font-bold">{summary.with_agents.toLocaleString('en-US')}</strong> ·{' '}
+          စက်ရုံ{' '}
+          <strong className="font-bold">{summary.at_factory.toLocaleString('en-US')}</strong>
+        </p>
+      ) : (
+        <p className="mt-1.5 text-sm text-amber-700 dark:text-amber-300">
+          ဗူးစတော့ စတင်သတ်မှတ်ရန် ကျန်နေပါတယ်
+        </p>
+      )}
+    </Link>
+  )
+}
+
 export default function HomePage() {
-  const { profile } = useAuth()
+  const { profile, roles } = useAuth()
   const role = profile?.role
+  const isOM = ['owner', 'manager', 'co_owner'].some(
+    (r) => roles.includes(r) || role === r,
+  )
 
   return (
     <div className="space-y-4 lg:space-y-6">
@@ -984,12 +1055,14 @@ export default function HomePage() {
         }
       />
 
+      {isOM && <BottleStockSummaryCard />}
+
       {role === 'agent' ? <AgentHome /> : <Dashboard />}
 
       {/* Management tools: visually demoted below the daily summary.
           PIN changes are not here. Only the owner sets a PIN, from the
           Users page, through admin_reset_pin. */}
-      {(role === 'owner' || role === 'manager') && (
+      {isOM && (
         <section className="space-y-3">
           <h2 className="px-0.5 text-base font-bold">စီမံခန့်ခွဲမှု</h2>
           <div className="grid items-start gap-4 lg:grid-cols-3">

@@ -170,6 +170,27 @@ describe('friendlyError', () => {
     expect(friendlyError({ message: 'entry_not_found' })).toBe(NOT_FOUND)
   })
 
+  it('translates bottle stock and damage guard error codes (migration 0053)', () => {
+    expect(
+      friendlyError({ message: 'damage_qty_exceeds_held: qty 12 exceeds held bottles 5' }),
+    ).toBe('ကိုယ်စားလှယ် ကိုင်ထားဗူး (5 ဗူး) ထက် ပိုများနေပါတယ်')
+    expect(friendlyError({ message: 'closeout_missing_owner_only: ပျောက်ဗူးရှိသော စာရင်းပိတ်ခြင်းကို ပိုင်ရှင်သာ လုပ်ဆောင်နိုင်ပါသည်' })).toBe(
+      'ပျောက်ဗူးရှိသော စာရင်းပိတ်ခြင်းကို ပိုင်ရှင်သာ လုပ်ဆောင်နိုင်ပါသည်',
+    )
+    expect(friendlyError({ message: 'already_initialized: bottle stock opening already exists' })).toBe(
+      'ဗူးစတော့ စတင်သတ်မှတ်ပြီးသား ဖြစ်ပါတယ်',
+    )
+    expect(friendlyError({ message: 'opening_delete_blocked: cannot delete opening' })).toBe(
+      'နောက်ဆက်တွဲ မှတ်တမ်းများ ရှိနေပြီဖြစ်၍ စတင်သတ်မှတ်ချက်ကို ဖျက်၍ မရပါ',
+    )
+    expect(friendlyError({ message: 'reason_required: reason must be at least 2 characters' })).toBe(
+      'အကြောင်းရင်း (အနည်းဆုံး ၂ လုံး) ရေးပါ',
+    )
+    expect(friendlyError({ message: 'agent_archived: cannot charge' })).toBe(
+      'ဒီ ကိုယ်စားလှယ်ကို သိမ်းဆည်းထားပြီးသား ဖြစ်ပါတယ်',
+    )
+  })
+
   it('passes through a message that is already Burmese', () => {
     expect(friendlyError({ message: 'တစ်ခုခု မှားနေပါတယ်' })).toBe('တစ်ခုခု မှားနေပါတယ်')
   })
