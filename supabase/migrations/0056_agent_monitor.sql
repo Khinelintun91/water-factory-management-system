@@ -1,9 +1,30 @@
--- monitor_v2.sql — performance rewrite of agent_bottle_monitor() internals.
--- Same signature, gate, grants, math and outputs as migration 0056 v1.
--- Speed design: per-agent cumulative series are aggregated ONCE into arrays;
--- every window/floor/bucket input for every weekly eval offset is then
--- produced by two small IMMUTABLE array helpers (single pass per anchor),
--- instead of re-running correlated subqueries over the base tables per offset.
+-- monitor_v2_helpers.sql — performance helpers for agent_bottle_monitor().
+-- v2.1: binary-search point lookups + tiny slice scans instead of full-array
+-- passes per anchor. Same definitions/outputs as v2.
+
+create or replace function public._monitor_point_idx(
+  p_dts    date[],
+  p_target date
+)
+returns integer
+language plpgsql
+immutable
+as $$
+declare
+  lo integer := 1;
+  hi integer := coalesce(array_length(p_dts, 1), 0);
+  mid integer;
+begin
+  -- last index i with p_dts[i] <= p_target; 0 when none
+  if hi = 0 or p_target is null or p_dts[1] > p_target then
+    return 0;
+  end if;
+  while lo < hi loop
+    mid := (lo + hi + 1) / 2;
+    if p_dts[mid] <= p_target then lo := mid; else hi := mid - 1; end if;
+  end loop;
+  return lo;
+end $$;
 
 create or replace function public._monitor_inputs_at(
   p_first     date,
@@ -29,57 +50,81 @@ language plpgsql
 immutable
 as $$
 declare
-  n        integer := coalesce(array_length(p_dts, 1), 0);
-  i        integer;
-  dt       date;
-  -- point values (cumulative at last series row <= target); 0 when none
-  ph_d     integer := 0;  ph_6   integer := 0;  ph_20  integer := 0;  ph_34  integer := 0;
-  pd_d     integer := 0;  pd_14  integer := 0;  pd_28 integer := 0;  pd_42 integer := 0;
-  pr_d     integer := 0;  pr_14  integer := 0;
-  pdd_d    integer := 0;  pdd_28 integer := 0;
-  -- floor window minimums over (D-6, D], (D-20, D-14], (D-34, D-28]
-  w1       integer := null;
-  w2       integer := null;
-  w3       integer := null;
+  i_d    integer;  -- point idx at p_at
+  i_6    integer;  -- p_at - 6
+  i_14   integer;  -- p_at - 14
+  i_20   integer;  -- p_at - 20
+  i_28   integer;  -- p_at - 28
+  i_34   integer;  -- p_at - 34
+  i_42   integer;  -- p_at - 42
+  j      integer;
+  wmin   integer;
+  ph_6   integer;
+  ph_20  integer;
+  ph_34  integer;
 begin
-  if p_first is null or p_at is null or n = 0 then
+  if p_first is null or p_at is null or coalesce(array_length(p_dts, 1), 0) = 0 then
     h_at := 0; hf_now := null; hf_14 := null; hf_28 := null;
     d_28 := 0; del_days_28 := 0; d_14 := 0; r_14 := 0; db14_28 := 0;
     return next; return;
   end if;
 
-  for i in 1 .. n loop
-    dt := p_dts[i];
-    exit when dt > p_at;
-    -- point snapshots (last write wins as dates ascend)
-    ph_d  := p_cum_h[i];
-    pd_d  := p_cum_del[i];
-    pr_d  := p_cum_ret[i];
-    pdd_d := p_cum_deld[i];
-    if dt <= p_at - 6  then ph_6  := p_cum_h[i]; end if;
-    if dt <= p_at - 20 then ph_20 := p_cum_h[i]; end if;
-    if dt <= p_at - 34 then ph_34 := p_cum_h[i]; end if;
-    if dt <= p_at - 14 then pd_14 := p_cum_del[i]; pr_14 := p_cum_ret[i]; end if;
-    if dt <= p_at - 28 then pd_28 := p_cum_del[i]; pdd_28 := p_cum_deld[i]; end if;
-    if dt <= p_at - 42 then pd_42 := p_cum_del[i]; end if;
-    -- floor window minimums
-    if dt > p_at - 6  and dt <= p_at      then w1 := least(coalesce(w1, p_cum_h[i]), p_cum_h[i]); end if;
-    if dt > p_at - 20 and dt <= p_at - 14 then w2 := least(coalesce(w2, p_cum_h[i]), p_cum_h[i]); end if;
-    if dt > p_at - 34 and dt <= p_at - 28 then w3 := least(coalesce(w3, p_cum_h[i]), p_cum_h[i]); end if;
-  end loop;
+  i_d  := public._monitor_point_idx(p_dts, p_at);
+  i_6  := public._monitor_point_idx(p_dts, p_at - 6);
+  i_14 := public._monitor_point_idx(p_dts, p_at - 14);
+  i_20 := public._monitor_point_idx(p_dts, p_at - 20);
+  i_28 := public._monitor_point_idx(p_dts, p_at - 28);
+  i_34 := public._monitor_point_idx(p_dts, p_at - 34);
+  i_42 := public._monitor_point_idx(p_dts, p_at - 42);
 
-  h_at := ph_d;
-  hf_now := case when p_at < p_first + 6 then null
-                 else least(ph_6, coalesce(w1, ph_6)) end;
-  hf_14  := case when (p_at - 14) < p_first + 6 then null
-                 else least(ph_20, coalesce(w2, ph_20)) end;
-  hf_28  := case when (p_at - 28) < p_first + 6 then null
-                 else least(ph_34, coalesce(w3, ph_34)) end;
-  d_28        := pd_d - pd_28;
-  del_days_28 := pdd_d - pdd_28;
-  d_14        := pd_d - pd_14;
-  r_14        := pr_d - pr_14;
-  db14_28     := (pd_28 - pd_42)::numeric / 14.0;
+  h_at := case when i_d = 0 then 0 else p_cum_h[i_d] end;
+
+  -- H_floor(p_at): min over [p_at-6, p_at] of the H step function
+  if p_at < p_first + 6 then
+    hf_now := null;
+  else
+    ph_6 := case when i_6 = 0 then 0 else p_cum_h[i_6] end;
+    wmin := ph_6;
+    for j in (i_6 + 1) .. i_d loop
+      if p_cum_h[j] < wmin then wmin := p_cum_h[j]; end if;
+    end loop;
+    hf_now := wmin;
+  end if;
+
+  -- H_floor(p_at - 14)
+  if (p_at - 14) < p_first + 6 then
+    hf_14 := null;
+  else
+    ph_20 := case when i_20 = 0 then 0 else p_cum_h[i_20] end;
+    wmin := ph_20;
+    for j in (i_20 + 1) .. i_14 loop
+      if p_cum_h[j] < wmin then wmin := p_cum_h[j]; end if;
+    end loop;
+    hf_14 := wmin;
+  end if;
+
+  -- H_floor(p_at - 28)
+  if (p_at - 28) < p_first + 6 then
+    hf_28 := null;
+  else
+    ph_34 := case when i_34 = 0 then 0 else p_cum_h[i_34] end;
+    wmin := ph_34;
+    for j in (i_34 + 1) .. i_28 loop
+      if p_cum_h[j] < wmin then wmin := p_cum_h[j]; end if;
+    end loop;
+    hf_28 := wmin;
+  end if;
+
+  d_28        := (case when i_d = 0 then 0 else p_cum_del[i_d] end)
+               - (case when i_28 = 0 then 0 else p_cum_del[i_28] end);
+  del_days_28 := (case when i_d = 0 then 0 else p_cum_deld[i_d] end)
+               - (case when i_28 = 0 then 0 else p_cum_deld[i_28] end);
+  d_14        := (case when i_d = 0 then 0 else p_cum_del[i_d] end)
+               - (case when i_14 = 0 then 0 else p_cum_del[i_14] end);
+  r_14        := (case when i_d = 0 then 0 else p_cum_ret[i_d] end)
+               - (case when i_14 = 0 then 0 else p_cum_ret[i_14] end);
+  db14_28     := ((case when i_28 = 0 then 0 else p_cum_del[i_28] end)
+               - (case when i_42 = 0 then 0 else p_cum_del[i_42] end))::numeric / 14.0;
   return next;
 end $$;
 
@@ -97,9 +142,9 @@ immutable
 as $$
 declare
   n       integer := coalesce(array_length(p_ret_dts, 1), 0);
-  i       integer;
-  lo      date;
-  prev    date := null;
+  i_last  integer;
+  i_lo    integer;
+  j       integer;
   gaps    numeric[] := '{}';
   med     numeric := null;
 begin
@@ -108,16 +153,15 @@ begin
   if p_first is null or p_at is null or n = 0 then
     return next; return;
   end if;
-  lo := greatest(p_first + 14, p_at - 90);
-  for i in 1 .. n loop
-    exit when p_ret_dts[i] > p_at;
-    last_ret := p_ret_dts[i];
-    if p_ret_dts[i] >= lo then
-      if prev is not null then
-        gaps := gaps || ((p_ret_dts[i] - prev)::numeric);
-      end if;
-      prev := p_ret_dts[i];
-    end if;
+  i_last := public._monitor_point_idx(p_ret_dts, p_at);
+  if i_last = 0 then
+    return next; return;
+  end if;
+  last_ret := p_ret_dts[i_last];
+  -- gaps between consecutive return dates inside [max(first+14, at-90), at]
+  i_lo := public._monitor_point_idx(p_ret_dts, greatest(p_first + 14, p_at - 90) - 1);
+  for j in (i_lo + 2) .. i_last loop
+    gaps := gaps || ((p_ret_dts[j] - p_ret_dts[j - 1])::numeric);
   end loop;
   if array_length(gaps, 1) is not null then
     select percentile_cont(0.5) within group (order by g) into med from unnest(gaps) as g;
@@ -126,6 +170,7 @@ begin
   return next;
 end $$;
 
+revoke all on function public._monitor_point_idx(date[], date) from public, anon, authenticated;
 revoke all on function public._monitor_inputs_at(date, date[], integer[], integer[], integer[], integer[], date) from public, anon, authenticated;
 revoke all on function public._monitor_quiet_at(date, date[], date) from public, anon, authenticated;
 
