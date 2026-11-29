@@ -84,8 +84,8 @@ select testkit.assert_true(
   exists (select 1 from notifications
            where user_id = '44444444-4444-4444-8444-444444444444'
              and kind = 'receipt'
-             and body = 'ပေးချေငွေ 5,000 ကျပ် · မှတ်တမ်းတင်သူ t_staff · လက်ခံသူ မန်နေဂျာ ဒေါ်မေ'),
-  'payment receipt names typist + receiver when received_by <> created_by (0052)');
+             and body = 'ပေးချေငွေ 5,000 ကျပ် · မှတ်တမ်းတင်သူ t_staff · လက်ခံသူ မန်နေဂျာ ဒေါ်မေ · ကျန် 0 ကျပ် (ပိုပေးထားငွေ 3,650 ကျပ်)'),
+  'payment receipt names typist + receiver + resulting balance (0054)');
 select testkit.assert_true(
   (select received_by from agent_payments
     where agent_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and amount = 5000)

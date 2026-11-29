@@ -108,8 +108,8 @@ select testkit.assert_true(
   exists (select 1 from notifications
            where user_id = '44444444-4444-4444-8444-444444444444'
              and kind = 'receipt'
-             and body = 'ပေးချေငွေ 5,000 ကျပ်ကို ဝန်ထမ်း ကိုထွန်း လက်ခံပြီး မှတ်တမ်းတင်ပြီးပါပြီ'),
-  'agent payment receipt is unchanged from 0041');
+             and body = 'ပေးချေငွေ 5,000 ကျပ်ကို ဝန်ထမ်း ကိုထွန်း လက်ခံပြီး မှတ်တမ်းတင်ပြီးပါပြီ · ကျန် 0 ကျပ် (ပိုပေးထားငွေ 3,650 ကျပ်)'),
+  'agent payment receipt keeps 0041 receiver phrasing plus 0054 resulting balance');
 rollback;
 reset role;
 

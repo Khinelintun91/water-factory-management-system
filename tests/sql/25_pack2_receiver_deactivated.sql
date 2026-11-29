@@ -227,8 +227,8 @@ select testkit.assert_true(
   exists (select 1 from notifications
            where user_id = '44444444-4444-4444-8444-444444444444'
              and kind = 'receipt'
-             and body = 'ပေးချေငွေ 2,000 ကျပ် · မှတ်တမ်းတင်သူ ဝန်ထမ်း ကိုထွန်း · လက်ခံသူ ဦးပိုင်ရှင်'),
-  'M5 anti-framing: agent payment receipt names both typist and receiver');
+             and body = 'ပေးချေငွေ 2,000 ကျပ် · မှတ်တမ်းတင်သူ ဝန်ထမ်း ကိုထွန်း · လက်ခံသူ ဦးပိုင်ရှင် · ကျန် 0 ကျပ် (ပိုပေးထားငွေ 650 ကျပ်)'),
+  'M5 anti-framing: agent payment receipt names typist + receiver + resulting balance (0054)');
 
 rollback;
 reset role;
