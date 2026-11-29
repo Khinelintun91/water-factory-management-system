@@ -14716,7 +14716,145 @@ alter table public.expenses
 -- END MIGRATION: 0055_package_c.sql
 
 -- BEGIN MIGRATION: 0056_agent_monitor.sql
+-- monitor_v2.sql — performance rewrite of agent_bottle_monitor() internals.
+-- Same signature, gate, grants, math and outputs as migration 0056 v1.
+-- Speed design: per-agent cumulative series are aggregated ONCE into arrays;
+-- every window/floor/bucket input for every weekly eval offset is then
+-- produced by two small IMMUTABLE array helpers (single pass per anchor),
+-- instead of re-running correlated subqueries over the base tables per offset.
+
+create or replace function public._monitor_inputs_at(
+  p_first     date,
+  p_dts       date[],
+  p_cum_h     integer[],
+  p_cum_del   integer[],
+  p_cum_ret   integer[],
+  p_cum_deld  integer[],
+  p_at        date
+)
+returns table (
+  h_at        integer,
+  hf_now      integer,
+  hf_14       integer,
+  hf_28       integer,
+  d_28        integer,
+  del_days_28 integer,
+  d_14        integer,
+  r_14        integer,
+  db14_28     numeric
+)
+language plpgsql
+immutable
+as $$
+declare
+  n        integer := coalesce(array_length(p_dts, 1), 0);
+  i        integer;
+  dt       date;
+  -- point values (cumulative at last series row <= target); 0 when none
+  ph_d     integer := 0;  ph_6   integer := 0;  ph_20  integer := 0;  ph_34  integer := 0;
+  pd_d     integer := 0;  pd_14  integer := 0;  pd_28 integer := 0;  pd_42 integer := 0;
+  pr_d     integer := 0;  pr_14  integer := 0;
+  pdd_d    integer := 0;  pdd_28 integer := 0;
+  -- floor window minimums over (D-6, D], (D-20, D-14], (D-34, D-28]
+  w1       integer := null;
+  w2       integer := null;
+  w3       integer := null;
+begin
+  if p_first is null or p_at is null or n = 0 then
+    h_at := 0; hf_now := null; hf_14 := null; hf_28 := null;
+    d_28 := 0; del_days_28 := 0; d_14 := 0; r_14 := 0; db14_28 := 0;
+    return next; return;
+  end if;
+
+  for i in 1 .. n loop
+    dt := p_dts[i];
+    exit when dt > p_at;
+    -- point snapshots (last write wins as dates ascend)
+    ph_d  := p_cum_h[i];
+    pd_d  := p_cum_del[i];
+    pr_d  := p_cum_ret[i];
+    pdd_d := p_cum_deld[i];
+    if dt <= p_at - 6  then ph_6  := p_cum_h[i]; end if;
+    if dt <= p_at - 20 then ph_20 := p_cum_h[i]; end if;
+    if dt <= p_at - 34 then ph_34 := p_cum_h[i]; end if;
+    if dt <= p_at - 14 then pd_14 := p_cum_del[i]; pr_14 := p_cum_ret[i]; end if;
+    if dt <= p_at - 28 then pd_28 := p_cum_del[i]; pdd_28 := p_cum_deld[i]; end if;
+    if dt <= p_at - 42 then pd_42 := p_cum_del[i]; end if;
+    -- floor window minimums
+    if dt > p_at - 6  and dt <= p_at      then w1 := least(coalesce(w1, p_cum_h[i]), p_cum_h[i]); end if;
+    if dt > p_at - 20 and dt <= p_at - 14 then w2 := least(coalesce(w2, p_cum_h[i]), p_cum_h[i]); end if;
+    if dt > p_at - 34 and dt <= p_at - 28 then w3 := least(coalesce(w3, p_cum_h[i]), p_cum_h[i]); end if;
+  end loop;
+
+  h_at := ph_d;
+  hf_now := case when p_at < p_first + 6 then null
+                 else least(ph_6, coalesce(w1, ph_6)) end;
+  hf_14  := case when (p_at - 14) < p_first + 6 then null
+                 else least(ph_20, coalesce(w2, ph_20)) end;
+  hf_28  := case when (p_at - 28) < p_first + 6 then null
+                 else least(ph_34, coalesce(w3, ph_34)) end;
+  d_28        := pd_d - pd_28;
+  del_days_28 := pdd_d - pdd_28;
+  d_14        := pd_d - pd_14;
+  r_14        := pr_d - pr_14;
+  db14_28     := (pd_28 - pd_42)::numeric / 14.0;
+  return next;
+end $$;
+
+create or replace function public._monitor_quiet_at(
+  p_first   date,
+  p_ret_dts date[],
+  p_at      date
+)
+returns table (
+  last_ret date,
+  gap_base numeric
+)
+language plpgsql
+immutable
+as $$
+declare
+  n       integer := coalesce(array_length(p_ret_dts, 1), 0);
+  i       integer;
+  lo      date;
+  prev    date := null;
+  gaps    numeric[] := '{}';
+  med     numeric := null;
+begin
+  last_ret := null;
+  gap_base := 5.0;
+  if p_first is null or p_at is null or n = 0 then
+    return next; return;
+  end if;
+  lo := greatest(p_first + 14, p_at - 90);
+  for i in 1 .. n loop
+    exit when p_ret_dts[i] > p_at;
+    last_ret := p_ret_dts[i];
+    if p_ret_dts[i] >= lo then
+      if prev is not null then
+        gaps := gaps || ((p_ret_dts[i] - prev)::numeric);
+      end if;
+      prev := p_ret_dts[i];
+    end if;
+  end loop;
+  if array_length(gaps, 1) is not null then
+    select percentile_cont(0.5) within group (order by g) into med from unnest(gaps) as g;
+    gap_base := greatest(5.0::numeric, coalesce(med, 5.0::numeric));
+  end if;
+  return next;
+end $$;
+
+revoke all on function public._monitor_inputs_at(date, date[], integer[], integer[], integer[], integer[], date) from public, anon, authenticated;
+revoke all on function public._monitor_quiet_at(date, date[], date) from public, anon, authenticated;
+
 -- 0056_agent_monitor.sql — Agent Monitor v1 (bottle-leak early detection).
+--
+-- Internals (v2, performance): per-agent cumulative series are aggregated
+-- ONCE into arrays; all window/floor/bucket inputs for the 6 weekly eval
+-- offsets come from two small IMMUTABLE array helpers (_monitor_inputs_at,
+-- _monitor_quiet_at). Same signature, gate, math and outputs as v1 — the
+-- first CTE version took ~79s on 13k entries (correlated subqueries per
+-- offset), over PostgREST's statement timeout.
 --
 -- Scope:
 --   * ZERO new tables, ZERO triggers, ZERO cron changes.
@@ -14822,26 +14960,33 @@ begin
       from active_agents aa
   ),
 
-  -- 4) Daily net bottle-held deltas mirroring public.agent_held(uuid) exactly
-  daily_deltas as (
+  -- 4) Daily per-agent movement base: net held delta (mirrors public.agent_held
+  --    exactly) plus delivered/returned quantities for flow windows.
+  daily_base as materialized (
     select x.agent_id,
            x.dt,
-           sum(x.delta)::integer as net_delta
+           sum(x.delta)::integer   as net_delta,
+           sum(x.del_qty)::integer as del_qty,
+           sum(x.ret_qty)::integer as ret_qty
       from (
-        select e.agent_id, e.entry_date as dt, (e.delivered_qty - e.returned_qty)::integer as delta
+        select e.agent_id, e.entry_date as dt,
+               (e.delivered_qty - e.returned_qty)::integer as delta,
+               e.delivered_qty::integer as del_qty,
+               e.returned_qty::integer  as ret_qty
           from public.daily_entries e
           join active_agents aa on aa.agent_id = e.agent_id
         union all
-        select dc.agent_id, dc.charge_date as dt, (-dc.qty)::integer as delta
+        select dc.agent_id, dc.charge_date as dt, (-dc.qty)::integer as delta, 0, 0
           from public.agent_damage_charges dc
           join active_agents aa on aa.agent_id = dc.agent_id
          where dc.destroys_bottle
         union all
-        select s.agent_id, s.settle_date as dt, (-(s.returned_bottles + s.missing_bottles))::integer as delta
+        select s.agent_id, s.settle_date as dt,
+               (-(s.returned_bottles + s.missing_bottles))::integer as delta, 0, 0
           from public.agent_settlements s
           join active_agents aa on aa.agent_id = s.agent_id
         union all
-        select fe.agent_id, fe.event_date as dt, fe.qty::integer as delta
+        select fe.agent_id, fe.event_date as dt, fe.qty::integer as delta, 0, 0
           from public.fleet_events fe
           join active_agents aa on aa.agent_id = fe.agent_id
          where fe.kind = 'agent_loss_waived'
@@ -14849,29 +14994,38 @@ begin
      group by x.agent_id, x.dt
   ),
 
-  -- 5) Sparse cumulative H(a, dt) step function
-  h_series as (
-    select dd.agent_id,
-           dd.dt,
-           sum(dd.net_delta) over (
-             partition by dd.agent_id
-             order by dd.dt asc
-             rows between unbounded preceding and current row
-           )::integer as h_cum
-      from daily_deltas dd
+  -- 5) One cumulative series per agent stored as parallel arrays (computed ONCE).
+  --    The *_f columns accumulate only flow days on/after first_entry_date + 14,
+  --    so any post-Day-14 window sum is a difference of two point lookups.
+  series_arrays as materialized (
+    select s.agent_id,
+           array_agg(s.dt order by s.dt)         as dts,
+           array_agg(s.cum_h order by s.dt)      as cum_h,
+           array_agg(s.cum_del_f order by s.dt)  as cum_del,
+           array_agg(s.cum_ret_f order by s.dt)  as cum_ret,
+           array_agg(s.cum_deld_f order by s.dt) as cum_deld
+      from (
+        select db.agent_id,
+               db.dt,
+               (sum(db.net_delta) over w)::integer as cum_h,
+               (sum(case when db.dt >= am.first_entry_date + 14 then db.del_qty else 0 end) over w)::integer as cum_del_f,
+               (sum(case when db.dt >= am.first_entry_date + 14 then db.ret_qty else 0 end) over w)::integer as cum_ret_f,
+               (sum(case when db.dt >= am.first_entry_date + 14 and db.del_qty > 0 then 1 else 0 end) over w)::integer as cum_deld_f
+          from daily_base db
+          join agent_meta am on am.agent_id = db.agent_id
+        window w as (partition by db.agent_id order by db.dt
+                     rows between unbounded preceding and current row)
+      ) s
+     group by s.agent_id
   ),
 
-  -- 6) Daily delivery/return aggregates per active agent (post-Day-14 flow lookups)
-  daily_flows as (
-    select e.agent_id,
-           e.entry_date as dt,
-           sum(e.delivered_qty)::integer as del_qty,
-           sum(e.returned_qty)::integer  as ret_qty,
-           (sum(e.delivered_qty) > 0)    as has_delivery,
-           (sum(e.returned_qty)  > 0)    as has_return
-      from public.daily_entries e
-      join active_agents aa on aa.agent_id = e.agent_id
-     group by e.agent_id, e.entry_date
+  -- 6) Return dates per agent (every date with returned_qty > 0)
+  ret_arrays as materialized (
+    select db.agent_id,
+           array_agg(db.dt order by db.dt) as ret_dts
+      from daily_base db
+     where db.ret_qty > 0
+     group by db.agent_id
   ),
 
   -- 7) Fixed non-overlapping 28-day buckets starting at first_entry_date + 14:
@@ -14889,106 +15043,24 @@ begin
        and (am.first_entry_date + 41 + 28 * gs.k) < v_today
   ),
 
-  -- 8) Bucket metrics & standalone S_drift(b_end) for clean-bucket qualification
+  -- 8) Bucket metrics via the array helper (definitions identical to v1)
   bucket_metrics as (
     select bg.agent_id,
            bg.first_entry_date,
            bg.b_end,
            (bg.b_end - bg.first_entry_date)::integer as b_age,
-           coalesce((
-             select sum(df.del_qty)::integer
-               from daily_flows df
-              where df.agent_id = bg.agent_id
-                and df.dt >  bg.b_end - 28
-                and df.dt <= bg.b_end
-                and df.dt >= bg.first_entry_date + 14
-           ), 0) as d_28,
-           coalesce((
-             select count(*)::integer
-               from daily_flows df
-              where df.agent_id = bg.agent_id
-                and df.has_delivery
-                and df.dt >  bg.b_end - 28
-                and df.dt <= bg.b_end
-                and df.dt >= bg.first_entry_date + 14
-           ), 0) as del_days_28,
-           coalesce((
-             select sum(df.del_qty)::numeric / 14.0
-               from daily_flows df
-              where df.agent_id = bg.agent_id
-                and df.dt >  bg.b_end - 14
-                and df.dt <= bg.b_end
-                and df.dt >= bg.first_entry_date + 14
-           ), 0) as db14_now,
-           coalesce((
-             select sum(df.del_qty)::numeric / 14.0
-               from daily_flows df
-              where df.agent_id = bg.agent_id
-                and df.dt >  bg.b_end - 42
-                and df.dt <= bg.b_end - 28
-                and df.dt >= bg.first_entry_date + 14
-           ), 0) as db14_28,
-           -- H_floor(b_end)
-           case when bg.b_end < bg.first_entry_date + 6 then null
-                else least(
-                  coalesce((
-                    select hs.h_cum from h_series hs
-                     where hs.agent_id = bg.agent_id and hs.dt <= bg.b_end - 6
-                     order by hs.dt desc limit 1
-                  ), 0),
-                  coalesce((
-                    select min(hs.h_cum) from h_series hs
-                     where hs.agent_id = bg.agent_id
-                       and hs.dt >  bg.b_end - 6
-                       and hs.dt <= bg.b_end
-                  ), coalesce((
-                    select hs.h_cum from h_series hs
-                     where hs.agent_id = bg.agent_id and hs.dt <= bg.b_end - 6
-                     order by hs.dt desc limit 1
-                  ), 0))
-                )
-           end as hf_now,
-           -- H_floor(b_end - 14)
-           case when (bg.b_end - 14) < bg.first_entry_date + 6 then null
-                else least(
-                  coalesce((
-                    select hs.h_cum from h_series hs
-                     where hs.agent_id = bg.agent_id and hs.dt <= bg.b_end - 20
-                     order by hs.dt desc limit 1
-                  ), 0),
-                  coalesce((
-                    select min(hs.h_cum) from h_series hs
-                     where hs.agent_id = bg.agent_id
-                       and hs.dt >  bg.b_end - 20
-                       and hs.dt <= bg.b_end - 14
-                  ), coalesce((
-                    select hs.h_cum from h_series hs
-                     where hs.agent_id = bg.agent_id and hs.dt <= bg.b_end - 20
-                     order by hs.dt desc limit 1
-                  ), 0))
-                )
-           end as hf_14,
-           -- H_floor(b_end - 28)
-           case when (bg.b_end - 28) < bg.first_entry_date + 6 then null
-                else least(
-                  coalesce((
-                    select hs.h_cum from h_series hs
-                     where hs.agent_id = bg.agent_id and hs.dt <= bg.b_end - 34
-                     order by hs.dt desc limit 1
-                  ), 0),
-                  coalesce((
-                    select min(hs.h_cum) from h_series hs
-                     where hs.agent_id = bg.agent_id
-                       and hs.dt >  bg.b_end - 34
-                       and hs.dt <= bg.b_end - 28
-                  ), coalesce((
-                    select hs.h_cum from h_series hs
-                     where hs.agent_id = bg.agent_id and hs.dt <= bg.b_end - 34
-                     order by hs.dt desc limit 1
-                  ), 0))
-                )
-           end as hf_28
+           inp.d_28,
+           inp.del_days_28,
+           (inp.d_14::numeric / 14.0) as db14_now,
+           inp.db14_28,
+           inp.hf_now,
+           inp.hf_14,
+           inp.hf_28
       from bucket_grid bg
+      join series_arrays sa on sa.agent_id = bg.agent_id
+      cross join lateral public._monitor_inputs_at(
+        bg.first_entry_date, sa.dts, sa.cum_h, sa.cum_del, sa.cum_ret, sa.cum_deld, bg.b_end
+      ) inp
   ),
 
   -- 9) Qualifying non-recursive clean buckets + bucket FloatDays
@@ -15042,157 +15114,38 @@ begin
       cross join generate_series(0, 5) as gs(w)
   ),
 
-  -- 11) Raw per-date inputs at each of the 6 weekly eval dates
+  -- 11) Raw per-date inputs at each of the 6 weekly eval dates (array helpers)
   eval_inputs as (
     select eg.agent_id,
            eg.first_entry_date,
            eg.week_idx,
            eg.eval_date,
            eg.age_days,
-           -- H(a, eval_date); reuse public.agent_held() at T (week_idx = 0)
            case when eg.week_idx = 0 then eg.held_today
                 when eg.first_entry_date is null or eg.eval_date < eg.first_entry_date then 0
-                else coalesce((
-                  select hs.h_cum from h_series hs
-                   where hs.agent_id = eg.agent_id and hs.dt <= eg.eval_date
-                   order by hs.dt desc limit 1
-                ), 0)
+                else coalesce(inp.h_at, 0)
            end as held_at_d,
-           -- Post-Day-14 flow sums
-           case when eg.first_entry_date is null then 0
-                else coalesce((
-                  select sum(df.del_qty)::integer from daily_flows df
-                   where df.agent_id = eg.agent_id
-                     and df.dt >  eg.eval_date - 28
-                     and df.dt <= eg.eval_date
-                     and df.dt >= eg.first_entry_date + 14
-                ), 0)
-           end as d_28,
-           case when eg.first_entry_date is null then 0
-                else coalesce((
-                  select count(*)::integer from daily_flows df
-                   where df.agent_id = eg.agent_id
-                     and df.has_delivery
-                     and df.dt >  eg.eval_date - 28
-                     and df.dt <= eg.eval_date
-                     and df.dt >= eg.first_entry_date + 14
-                ), 0)
-           end as del_days_28,
-           case when eg.first_entry_date is null then 0
-                else coalesce((
-                  select sum(df.del_qty)::integer from daily_flows df
-                   where df.agent_id = eg.agent_id
-                     and df.dt >  eg.eval_date - 14
-                     and df.dt <= eg.eval_date
-                     and df.dt >= eg.first_entry_date + 14
-                ), 0)
-           end as d_14,
-           case when eg.first_entry_date is null then 0
-                else coalesce((
-                  select sum(df.ret_qty)::integer from daily_flows df
-                   where df.agent_id = eg.agent_id
-                     and df.dt >  eg.eval_date - 14
-                     and df.dt <= eg.eval_date
-                     and df.dt >= eg.first_entry_date + 14
-                ), 0)
-           end as r_14,
-           case when eg.first_entry_date is null then 0::numeric
-                else coalesce((
-                  select sum(df.del_qty)::numeric / 14.0 from daily_flows df
-                   where df.agent_id = eg.agent_id
-                     and df.dt >  eg.eval_date - 42
-                     and df.dt <= eg.eval_date - 28
-                     and df.dt >= eg.first_entry_date + 14
-                ), 0::numeric)
-           end as db14_28,
-           -- H_floor(eval_date), H_floor(eval_date - 14), H_floor(eval_date - 28)
-           case when eg.first_entry_date is null or eg.eval_date < eg.first_entry_date + 6 then null
-                else least(
-                  coalesce((
-                    select hs.h_cum from h_series hs
-                     where hs.agent_id = eg.agent_id and hs.dt <= eg.eval_date - 6
-                     order by hs.dt desc limit 1
-                  ), 0),
-                  coalesce((
-                    select min(hs.h_cum) from h_series hs
-                     where hs.agent_id = eg.agent_id
-                       and hs.dt >  eg.eval_date - 6
-                       and hs.dt <= eg.eval_date
-                  ), coalesce((
-                    select hs.h_cum from h_series hs
-                     where hs.agent_id = eg.agent_id and hs.dt <= eg.eval_date - 6
-                     order by hs.dt desc limit 1
-                  ), 0))
-                )
-           end as hf_now,
-           case when eg.first_entry_date is null or (eg.eval_date - 14) < eg.first_entry_date + 6 then null
-                else least(
-                  coalesce((
-                    select hs.h_cum from h_series hs
-                     where hs.agent_id = eg.agent_id and hs.dt <= eg.eval_date - 20
-                     order by hs.dt desc limit 1
-                  ), 0),
-                  coalesce((
-                    select min(hs.h_cum) from h_series hs
-                     where hs.agent_id = eg.agent_id
-                       and hs.dt >  eg.eval_date - 20
-                       and hs.dt <= eg.eval_date - 14
-                  ), coalesce((
-                    select hs.h_cum from h_series hs
-                     where hs.agent_id = eg.agent_id and hs.dt <= eg.eval_date - 20
-                     order by hs.dt desc limit 1
-                  ), 0))
-                )
-           end as hf_14,
-           case when eg.first_entry_date is null or (eg.eval_date - 28) < eg.first_entry_date + 6 then null
-                else least(
-                  coalesce((
-                    select hs.h_cum from h_series hs
-                     where hs.agent_id = eg.agent_id and hs.dt <= eg.eval_date - 34
-                     order by hs.dt desc limit 1
-                  ), 0),
-                  coalesce((
-                    select min(hs.h_cum) from h_series hs
-                     where hs.agent_id = eg.agent_id
-                       and hs.dt >  eg.eval_date - 34
-                       and hs.dt <= eg.eval_date - 28
-                  ), coalesce((
-                    select hs.h_cum from h_series hs
-                     where hs.agent_id = eg.agent_id and hs.dt <= eg.eval_date - 34
-                     order by hs.dt desc limit 1
-                  ), 0))
-                )
-           end as hf_28,
-           -- Return-gap & last return date for S_quiet
-           (
-             select max(df.dt) from daily_flows df
-              where df.agent_id = eg.agent_id
-                and df.has_return
-                and df.dt <= eg.eval_date
-           ) as last_ret_date,
-           coalesce((
-             select greatest(
-                      5.0::numeric,
-                      percentile_cont(0.5) within group (order by rg.gap)::numeric
-                    )
-               from (
-                 select (r.dt - lag(r.dt) over (order by r.dt))::numeric as gap
-                   from (
-                     select df.dt
-                       from daily_flows df
-                      where df.agent_id = eg.agent_id
-                        and df.has_return
-                        and eg.first_entry_date is not null
-                        and df.dt >= greatest(eg.first_entry_date + 14, eg.eval_date - 90)
-                        and df.dt <= eg.eval_date
-                   ) r
-               ) rg
-              where rg.gap is not null
-           ), 5.0::numeric) as gap_base,
-           -- Clean bucket count & Min3Avg as of eval_date
+           coalesce(inp.d_28, 0)        as d_28,
+           coalesce(inp.del_days_28, 0) as del_days_28,
+           coalesce(inp.d_14, 0)        as d_14,
+           coalesce(inp.r_14, 0)        as r_14,
+           coalesce(inp.db14_28, 0::numeric) as db14_28,
+           inp.hf_now,
+           inp.hf_14,
+           inp.hf_28,
+           q.last_ret as last_ret_date,
+           coalesce(q.gap_base, 5.0::numeric) as gap_base,
            coalesce(cb.clean_count, 0) as clean_count,
            cb.min3_avg
       from eval_grid eg
+      left join series_arrays sa on sa.agent_id = eg.agent_id
+      left join ret_arrays ra on ra.agent_id = eg.agent_id
+      left join lateral public._monitor_inputs_at(
+        eg.first_entry_date, sa.dts, sa.cum_h, sa.cum_del, sa.cum_ret, sa.cum_deld, eg.eval_date
+      ) inp on eg.first_entry_date is not null
+      left join lateral public._monitor_quiet_at(
+        eg.first_entry_date, ra.ret_dts, eg.eval_date
+      ) q on eg.first_entry_date is not null
       left join lateral (
         select count(*)::integer as clean_count,
                avg(sub.float_days) filter (where sub.rn <= 3) as min3_avg
