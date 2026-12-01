@@ -173,7 +173,7 @@ export default function AgentMonitorPage() {
                           {u.name}
                           {u.code ? ` (${u.code})` : ''}
                         </Link>
-                        <span className="tabular-nums">— {u.op_days_silent} ရက်</span>
+                        <span className="tabular-nums">— {u.silence_text}</span>
                       </li>
                     ))}
                   </ul>

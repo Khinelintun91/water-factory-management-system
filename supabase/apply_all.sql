@@ -15491,7 +15491,7 @@ grant execute on function public.agent_bottle_monitor() to authenticated;
 --       op_days_silent integer
 --       del_gap_28     numeric
 --       silence_level  text   ('URGENT' | 'WATCH' | 'NONE')
---       silence_text   text   (neutral Burmese, '' when 'NONE')
+--       silence_text   text   (neutral Burmese, '' when 'NONE'; day count = CALENDAR days since last activity — thresholds use operating days, the displayed count is what the owner counts)
 --   * Existing 24 columns, math, v1 colour calibration, role gate, and v2.1
 --     binary-search performance internals are preserved byte-identically.
 
@@ -15573,10 +15573,10 @@ begin
 
   if op_days_silent >= v_urgent then
     silence_level := 'URGENT';
-    silence_text  := 'ရေမယူ/ဗူးမအပ်တာ ' || op_days_silent || ' ရက်';
+    silence_text  := 'ရေမယူ/ဗူးမအပ်တာ ' || (p_today - p_last_act) || ' ရက်';
   elsif op_days_silent >= v_watch then
     silence_level := 'WATCH';
-    silence_text  := 'ရေမယူ/ဗူးမအပ်တာ ' || op_days_silent || ' ရက်';
+    silence_text  := 'ရေမယူ/ဗူးမအပ်တာ ' || (p_today - p_last_act) || ' ရက်';
   end if;
 
   return next;
