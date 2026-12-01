@@ -150,17 +150,19 @@ select testkit.assert_error('invalid_receiver',
       '77777777-7777-4777-8777-777777777777',
       'switch', 'bad switch')$$);
 
--- Also verify multi-role user (primary agent 4444… + extra staff role in
--- user_roles) is accepted as received_by (matches staff_directory role logic).
+-- Also verify primary co_owner profile is accepted as received_by
+-- (matches staff_directory role logic after 0058 removed user_roles).
 reset role;
-insert into user_roles (profile_id, role)
-values ('44444444-4444-4444-8444-444444444444', 'staff');
+insert into auth.users (id, email)
+values ('88888888-8888-4888-8888-888888888888', 't_co_p2@waterfactory.local');
+insert into profiles (id, username, role, active)
+values ('88888888-8888-4888-8888-888888888888', 't_co_p2', 'co_owner', true);
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"33333333-3333-4333-8333-333333333333"}', true);
 insert into agent_payments (payment_date, agent_id, amount, method, received_by)
 values ((now() at time zone 'Asia/Yangon')::date,
         'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 200, 'cash',
-        '44444444-4444-4444-8444-444444444444');
+        '88888888-8888-4888-8888-888888888888');
 
 rollback;
 reset role;
@@ -266,16 +268,19 @@ select testkit.assert_true(
   and exists (select 1 from staff_directory() where id = '33333333-3333-4333-8333-333333333333'),
   'D3: pure agentA sees only receiver referenced via created_by fallback (1 row, not full roster)');
 
--- Grant dual-role staff to agentA -> dual-role staff+agent gets FULL roster (5 rows).
+-- Primary co_owner gets FULL non-agent roster (5 fixture + self = 6 rows)
+-- after 0058 removed user_roles.
 reset role;
-insert into user_roles (profile_id, role)
-values ('44444444-4444-4444-8444-444444444444', 'staff');
+insert into auth.users (id, email)
+values ('88888888-8888-4888-8888-888888888888', 't_co_dir@waterfactory.local');
+insert into profiles (id, username, role, active)
+values ('88888888-8888-4888-8888-888888888888', 't_co_dir', 'co_owner', true);
 
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"44444444-4444-4444-8444-444444444444"}', true);
+select set_config('request.jwt.claims', '{"sub":"88888888-8888-4888-8888-888888888888"}', true);
 select testkit.assert_true(
   (select count(*) from staff_directory()) = 6,
-  'D3: dual-role staff+agent keeps full non-agent directory (5 fixture + self)');
+  'D3: primary co_owner keeps full non-agent directory (5 fixture + self)');
 
 rollback;
 reset role;
@@ -435,9 +440,11 @@ begin;
 -- credit_limit = 2000 (baseline outstanding = 1350).
 update agents set active = false where id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 update agents set credit_limit = 2000 where id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
--- Grant extra role 'staff' to primary-agent account 4444… (dual-role agent+staff).
-insert into user_roles (profile_id, role)
-values ('44444444-4444-4444-8444-444444444444', 'staff');
+-- Seed a primary co_owner profile (8888…) to verify OM exemption after 0058 removed user_roles.
+insert into auth.users (id, email)
+values ('88888888-8888-4888-8888-888888888888', 't_co_cred@waterfactory.local');
+insert into profiles (id, username, role, active)
+values ('88888888-8888-4888-8888-888888888888', 't_co_cred', 'co_owner', true);
 
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"33333333-3333-4333-8333-333333333333"}', true);
@@ -447,14 +454,17 @@ select testkit.assert_error('agent_inactive',
   $$insert into daily_entries (agent_id, delivered_qty, returned_qty, amount_collected)
     values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 2, 0, 600)$$);
 
--- Dual-role agent+staff (4444…) trying to exceed credit_limit on Agent A
+-- Primary staff (3333…) trying to exceed credit_limit on Agent A
 -- (1350 + 5*300 = 2850 > 2000) -> MUST FAIL (credit_limit)!
-select set_config('request.jwt.claims', '{"sub":"44444444-4444-4444-8444-444444444444"}', true);
 select testkit.assert_error('credit_limit',
   $$insert into daily_entries (agent_id, delivered_qty, returned_qty, amount_collected)
     values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 5, 0, 0)$$);
 
--- OM (owner/manager) is still exempt from credit_limit on delivery insert.
+-- OM (primary co_owner and manager) is still exempt from credit_limit on delivery insert.
+select set_config('request.jwt.claims', '{"sub":"88888888-8888-4888-8888-888888888888"}', true);
+insert into daily_entries (agent_id, delivered_qty, returned_qty, amount_collected)
+values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 5, 0, 0);
+
 select set_config('request.jwt.claims', '{"sub":"22222222-2222-4222-8222-222222222222"}', true);
 insert into daily_entries (agent_id, delivered_qty, returned_qty, amount_collected)
 values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 5, 0, 0);

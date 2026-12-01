@@ -6,6 +6,9 @@
 -- real Supabase project.
 grant select, insert, update, delete on all tables in schema public
   to anon, authenticated, service_role;
+-- Preserve 0058 OA-9: audit_log stays strictly SELECT-only for API roles.
+revoke insert, update, delete, truncate on public.audit_log
+  from public, anon, authenticated;
 grant usage, select on all sequences in schema public
   to anon, authenticated, service_role;
 -- Deliberately NO blanket EXECUTE grant on functions: the migrations'

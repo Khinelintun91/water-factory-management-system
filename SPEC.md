@@ -8,7 +8,7 @@ This system is the rebuild of Aqua Crate Ledger: same functions, bugs fixed, str
 - **Push notifications (later phase):** Firebase Cloud Messaging, project `water-delivery-noti`.
 
 ## Roles (5)
-- Owner, Manager, Co-owner (an extra granted role that counts exactly as Manager), Staff, Agent. A user has one primary role plus any extra granted roles in `user_roles`. Owner manages accounts.
+- Owner, Manager, Co-owner (a primary role that counts exactly as Manager), Staff, Agent. One user holds exactly one primary role (`user_roles` multi-role table removed in migration `0058`). Owner manages accounts.
 - Server-side enforcement is mandatory for every rule below. A UI-only restriction is a bug, not a rule.
 
 ## Non-negotiable rules
