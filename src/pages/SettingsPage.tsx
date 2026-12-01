@@ -75,8 +75,8 @@ function ToggleRow({
 }
 
 export default function SettingsPage() {
-  const { profile, roles } = useAuth()
-  const isOwner = roles.includes('owner')
+  const { profile, isPrimaryOwner } = useAuth()
+  const isOwner = isPrimaryOwner
 
   // ---- Factory settings (owner) ----
   const [loading, setLoading] = useState(true)

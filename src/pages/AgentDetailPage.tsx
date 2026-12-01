@@ -88,9 +88,9 @@ const METHOD_LABELS: Record<string, string> = {
 
 export default function AgentDetailPage() {
   const { id } = useParams<{ id: string }>()
-  const { profile } = useAuth()
+  const { isPrimaryOwner } = useAuth()
   const navigate = useNavigate()
-  const isOwner = profile?.role === 'owner'
+  const isOwner = isPrimaryOwner
 
   const [agent, setAgent] = useState<AgentFull | null>(null)
   const [phone, setPhone] = useState<string | null>(null)

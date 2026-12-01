@@ -35,6 +35,7 @@ function rpcCodeMessage(message: string): string | null {
   if (message.includes('pin_must_be_6_to_12_digits'))
     return 'ပိုင်ရှင်/မန်နေဂျာ PIN သည် ဂဏန်း ၆–၁၂ လုံး ဖြစ်ရပါမယ်'
   if (message.includes('agent_id_required')) return 'ကိုယ်စားလှယ် အကောင့်အတွက် agent ရွေးပါ'
+  if (message.includes('single_owner_only')) return 'ပိုင်ရှင် အကောင့် တစ်ခုသာ ခွင့်ပြုထားပါသည်'
   return null
 }
 
@@ -50,8 +51,11 @@ type LoginLogRow = {
 /** Display order for the account-list role groups (by primary role). */
 const ROLE_GROUP_ORDER: Role[] = ['owner', 'co_owner', 'manager', 'staff', 'agent']
 
+/** Roles allowed when creating a new account (sole primary owner enforced in 0058). */
+const CREATABLE_ROLES: Role[] = ['co_owner', 'manager', 'staff', 'agent']
+
 export default function UsersPage() {
-  const { profile: me } = useAuth()
+  const { isPrimaryOwner } = useAuth()
   const [rows, setRows] = useState<Profile[]>([])
   const [loginLogs, setLoginLogs] = useState<LoginLogRow[]>([])
   const [logsOpen, setLogsOpen] = useState(false)
@@ -61,7 +65,6 @@ export default function UsersPage() {
   const [logFilter, setLogFilter] = useState<'all' | 'ok' | 'fail'>('all')
   const [logShown, setLogShown] = useState(20)
   const [agents, setAgents] = useState<Agent[]>([])
-  const [extras, setExtras] = useState<Record<string, Role[]>>({})
   const [salaries, setSalaries] = useState<Record<string, number>>({})
   const [loading, setLoading] = useState(true)
   const [msg, setMsg] = useState<string | null>(null)
@@ -76,14 +79,13 @@ export default function UsersPage() {
 
   const load = useCallback(async () => {
     setLoading(true)
-    const [{ data: p }, { data: a }, { data: ur }, { data: ss }, { data: ll }] =
+    const [{ data: p }, { data: a }, { data: ss }, { data: ll }] =
       await Promise.all([
         supabase
           .from('profiles')
           .select('id, username, display_name, role, agent_id, active')
           .order('created_at', { ascending: true }),
         supabase.from('agents').select('*').order('created_at', { ascending: true }),
-        supabase.from('user_roles').select('profile_id, role'),
         supabase.from('salary_settings').select('user_id, monthly_salary'),
         supabase
           .from('login_logs')
@@ -94,11 +96,6 @@ export default function UsersPage() {
     setRows((p ?? []) as Profile[])
     setLoginLogs((ll ?? []) as LoginLogRow[])
     setAgents((a ?? []) as Agent[])
-    const map: Record<string, Role[]> = {}
-    for (const r of (ur ?? []) as { profile_id: string; role: Role }[]) {
-      ;(map[r.profile_id] ??= []).push(r.role)
-    }
-    setExtras(map)
     const salMap: Record<string, number> = {}
     for (const s of (ss ?? []) as { user_id: string; monthly_salary: number }[]) {
       salMap[s.user_id] = s.monthly_salary
@@ -106,24 +103,6 @@ export default function UsersPage() {
     setSalaries(salMap)
     setLoading(false)
   }, [])
-
-  async function grantRole(p: Profile, r: Role) {
-    setMsg(null)
-    const { error } = await supabase.from('user_roles').insert({ profile_id: p.id, role: r })
-    if (error) setMsg(friendlyError(error))
-    await load()
-  }
-
-  async function revokeRole(p: Profile, r: Role) {
-    setMsg(null)
-    const { error } = await supabase
-      .from('user_roles')
-      .delete()
-      .eq('profile_id', p.id)
-      .eq('role', r)
-    if (error) setMsg(friendlyError(error))
-    await load()
-  }
 
   useEffect(() => {
     load()
@@ -229,8 +208,6 @@ export default function UsersPage() {
   ]
 
   function renderAccountRow(p: Profile) {
-    const held = new Set<Role>([p.role, ...(extras[p.id] ?? [])])
-    const grantable = (Object.keys(ROLE_LABELS) as Role[]).filter((r) => !held.has(r))
     return (
       <li key={p.id} className="p-3.5">
         <div className="flex items-center justify-between gap-2">
@@ -243,7 +220,7 @@ export default function UsersPage() {
               <div className="text-xs text-stone-500 dark:text-neutral-400">{p.username}</div>
             )}
             <div className="text-sm text-stone-500 dark:text-neutral-400">
-              {ROLE_LABELS[p.role]} (အဓိက)
+              {ROLE_LABELS[p.role]}
             </div>
             <div className="text-sm text-stone-500 dark:text-neutral-400">
               လစာ: {salaries[p.id] != null ? formatMMK(salaries[p.id]) : '—'}
@@ -255,40 +232,6 @@ export default function UsersPage() {
         </div>
         <DisplayNameEditor profile={p} onMsg={showMsg} onChanged={load} />
         <PinResetEditor profile={p} onMsg={showMsg} onOk={showOk} />
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          {(extras[p.id] ?? []).map((r) => (
-            <span
-              key={r}
-              className="inline-flex min-h-[32px] items-center gap-1 rounded-full bg-brand-100 px-2.5 py-0.5 text-xs font-medium text-brand-800 dark:bg-brand-950 dark:text-brand-200"
-            >
-              {ROLE_LABELS[r]}
-              <button
-                onClick={() => revokeRole(p, r)}
-                className="flex h-6 w-6 items-center justify-center rounded-full font-bold text-red-600"
-                aria-label={`${ROLE_LABELS[r]} ဖယ်ရန်`}
-              >
-                ×
-              </button>
-            </span>
-          ))}
-          {grantable.length > 0 && (
-            <select
-              defaultValue=""
-              onChange={(e) => {
-                if (e.target.value) void grantRole(p, e.target.value as Role)
-                e.target.value = ''
-              }}
-              className="min-h-[36px] rounded-full border border-stone-300 bg-white px-2.5 py-0.5 text-xs shadow-sm outline-none focus:border-brand-500 dark:border-neutral-700 dark:bg-neutral-900"
-            >
-              <option value="">+ အခန်းကဏ္ဍ ထည့်ရန်</option>
-              {grantable.map((r) => (
-                <option key={r} value={r}>
-                  {ROLE_LABELS[r]}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
       </li>
     )
   }
@@ -336,7 +279,7 @@ export default function UsersPage() {
               onChange={(e) => setRole(e.target.value as Role)}
               className={inputCls}
             >
-              {(Object.keys(ROLE_LABELS) as Role[]).map((r) => (
+              {CREATABLE_ROLES.map((r) => (
                 <option key={r} value={r}>
                   {ROLE_LABELS[r]}
                 </option>
@@ -422,7 +365,7 @@ export default function UsersPage() {
           is collapsed to a one-line summary by default (owner request —
           the flat 100-row list was too long to scan); expanding shows
           day-grouped rows with a success filter and 20-at-a-time paging. */}
-      {!loading && me?.role === 'owner' && (
+      {!loading && isPrimaryOwner && (
         <Card className="space-y-1">
           {loginLogs.length === 0 ? (
             <>

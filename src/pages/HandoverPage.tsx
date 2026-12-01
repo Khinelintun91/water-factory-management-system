@@ -91,16 +91,11 @@ export default function HandoverPage() {
     setLoading(true)
     setMsg(null)
     try {
-      const [{ data: profs, error: pErr }, { data: roleRows, error: rErr }] = await Promise.all([
-        supabase.from('profiles').select('id, username, display_name, role, active').order('username'),
-        supabase.from('user_roles').select('profile_id, role'),
-      ])
+      const { data: profs, error: pErr } = await supabase
+        .from('profiles')
+        .select('id, username, display_name, role, active')
+        .order('username')
       if (pErr) throw new Error(pErr.message)
-      if (rErr) throw new Error(rErr.message)
-      const extra = new Map<string, Role[]>()
-      for (const r of (roleRows ?? []) as { profile_id: string; role: Role }[]) {
-        extra.set(r.profile_id, [...(extra.get(r.profile_id) ?? []), r.role])
-      }
       const allProfs = (profs ?? []) as {
         id: string
         username: string
@@ -109,11 +104,7 @@ export default function HandoverPage() {
         active: boolean
       }[]
       const emps: EmployeeLite[] = allProfs
-        .filter(
-          (p) =>
-            p.active &&
-            [p.role, ...(extra.get(p.id) ?? [])].some((r) => STAFF_ROLES.includes(r)),
-        )
+        .filter((p) => p.active && STAFF_ROLES.includes(p.role))
         .map((p) => ({ id: p.id, name: personName(p) }))
       setEmployees(emps)
 

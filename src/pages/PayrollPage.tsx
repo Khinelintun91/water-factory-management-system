@@ -60,9 +60,9 @@ function monthOptions(): { value: string; label: string }[] {
   return out
 }
 
-/** Primary role + user_roles extras; co_owner implies manager (mirrors AuthContext). */
-function effectiveRoles(primary: Role, extras: Role[]): Role[] {
-  const set = new Set<Role>([primary, ...extras])
+/** Primary role only (user_roles removed in 0058); co_owner implies manager. */
+function effectiveRoles(primary: Role): Role[] {
+  const set = new Set<Role>([primary])
   if (set.has('co_owner')) set.add('manager')
   return [...set]
 }
@@ -104,7 +104,6 @@ interface UserPayroll {
 export default function PayrollPage() {
   const [month, setMonth] = useState(() => todayYangon().slice(0, 7))
   const [profiles, setProfiles] = useState<Profile[]>([])
-  const [extras, setExtras] = useState<{ profile_id: string; role: Role }[]>([])
   const [salaries, setSalaries] = useState<SalarySetting[]>([])
   const [bonuses, setBonuses] = useState<Bonus[]>([])
   const [advances, setAdvances] = useState<Advance[]>([])
@@ -118,9 +117,8 @@ export default function PayrollPage() {
     setLoading(true)
     setMsg(null)
     try {
-      const [pf, ur, sal, bon, adv, rep, run] = await Promise.all([
+      const [pf, sal, bon, adv, rep, run] = await Promise.all([
         supabase.from('profiles').select('id, username, display_name, role, agent_id, active').eq('active', true).order('username'),
-        supabase.from('user_roles').select('profile_id, role'),
         supabase.from('salary_settings').select('*'),
         supabase.from('bonuses').select('*').eq('month', month).order('created_at'),
         fetchAll<Advance>((a, b) =>
@@ -131,11 +129,10 @@ export default function PayrollPage() {
         ),
         supabase.from('payroll_runs').select('*').eq('month', month),
       ])
-      for (const r of [pf, ur, sal, bon, run]) {
+      for (const r of [pf, sal, bon, run]) {
         if (r.error) throw new Error(r.error.message)
       }
       setProfiles((pf.data ?? []) as Profile[])
-      setExtras((ur.data ?? []) as { profile_id: string; role: Role }[])
       setSalaries((sal.data ?? []) as SalarySetting[])
       setBonuses((bon.data ?? []) as Bonus[])
       setAdvances(adv)
@@ -152,22 +149,14 @@ export default function PayrollPage() {
   }, [load])
 
   // Port of the old app's computePayroll: population = active users whose
-  // effective roles include staff/manager/co_owner (primary owner and agent
+  // primary role is staff/manager/co_owner (primary owner and agent
   // accounts excluded); deduction plan and outstanding mirror the RPC.
   const rows = useMemo<UserPayroll[]>(() => {
-    const extrasByUser = new Map<string, Role[]>()
-    for (const r of extras) {
-      const list = extrasByUser.get(r.profile_id) ?? []
-      list.push(r.role)
-      extrasByUser.set(r.profile_id, list)
-    }
-    const population = profiles.filter((p) => {
-      if (p.role === 'owner' || p.role === 'agent') return false
-      const roles = effectiveRoles(p.role, extrasByUser.get(p.id) ?? [])
-      return roles.includes('staff') || roles.includes('manager') || roles.includes('co_owner')
-    })
+    const population = profiles.filter(
+      (p) => p.role === 'staff' || p.role === 'manager' || p.role === 'co_owner',
+    )
     return population.map((user) => {
-      const roles = effectiveRoles(user.role, extrasByUser.get(user.id) ?? [])
+      const roles = effectiveRoles(user.role)
       const myBonuses = bonuses.filter((b) => b.user_id === user.id)
       const bonusTotal = myBonuses.reduce((s, b) => s + b.amount, 0)
       const salaryBase =
@@ -219,7 +208,7 @@ export default function PayrollPage() {
         run,
       }
     })
-  }, [profiles, extras, salaries, bonuses, advances, repayments, runs, month])
+  }, [profiles, salaries, bonuses, advances, repayments, runs, month])
 
   const options = useMemo(monthOptions, [])
 

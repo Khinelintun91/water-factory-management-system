@@ -60,8 +60,8 @@ function statusChipCls(status: BottleCountStatus, diff: number): string {
 }
 
 export default function InventoryPage() {
-  const { profile } = useAuth()
-  const isOwner = profile?.role === 'owner'
+  const { isPrimaryOwner } = useAuth()
+  const isOwner = isPrimaryOwner
 
   const [summary, setSummary] = useState<BottleStockSummary | null>(null)
   const [events, setEvents] = useState<FleetEvent[]>([])

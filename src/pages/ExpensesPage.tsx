@@ -28,6 +28,7 @@ interface ExpenseRow {
   amount: number
   notes: string | null
   change_reason: string | null
+  source_settlement_id: string | null
   created_by: string | null
   created_at: string
 }
@@ -74,17 +75,14 @@ function monthOptions(): { value: string; label: string }[] {
 }
 
 export default function ExpensesPage() {
-  const { profile, roles } = useAuth()
-  // Owner-only backdating: only the owner sees a date field; every other
-  // role's expenses are dated today, exactly as before.
-  const isOwner = profile?.role === 'owner'
-  // Rule A (migration 0045, enforced in RLS): owner/manager (effective
-  // roles; co_owner counts as manager) may delete any row, staff only
-  // rows they created. The button mirrors the DB rule. (Today the page
-  // itself is OM-only, so this is the same rule stated the same way as
-  // Entries/Payments rather than a behaviour change.)
-  const isOM = roles.includes('owner') || roles.includes('manager')
-  const canEditRow = (r: ExpenseRow) => isOM || r.created_by === profile?.id
+  const { profile, isPrimaryOwner, isOM } = useAuth()
+  // Owner-only backdating: only the primary owner sees a date field; every
+  // other role's expenses are dated today, exactly as before.
+  const isOwner = isPrimaryOwner
+  // Closeout-generated rows (source_settlement_id IS NOT NULL) are immutable
+  // in DB (migration 0058 OA-5); ordinary rows follow Rule A (0045).
+  const canEditRow = (r: ExpenseRow) =>
+    !r.source_settlement_id && (isOM || r.created_by === profile?.id)
   const [rows, setRows] = useState<ExpenseRow[]>([])
   const [monthFilter, setMonthFilter] = useState(() => todayYangon().slice(0, 7))
   const [shown, setShown] = useState(200)
@@ -312,6 +310,13 @@ export default function ExpensesPage() {
   // (desktop), following EntriesPage's pattern. ------------------------------
 
   function rowButtons(r: ExpenseRow) {
+    if (r.source_settlement_id) {
+      return (
+        <span className="inline-flex min-h-[28px] items-center rounded-full bg-stone-100 px-2.5 py-0.5 text-xs font-medium text-stone-600 dark:bg-neutral-800 dark:text-neutral-300">
+          စာရင်းပိတ် အလိုအလျောက်
+        </span>
+      )
+    }
     if (!canEditRow(r) || !isTodayYangon(r.created_at) || editId === r.id || confirmId === r.id) {
       return null
     }

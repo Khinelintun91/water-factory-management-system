@@ -61,8 +61,8 @@ function InlineNumber({
 }
 
 export default function AgentsPage() {
-  const { profile } = useAuth()
-  const canManage = profile?.role === 'owner' || profile?.role === 'manager'
+  const { isOM, isPrimaryOwner } = useAuth()
+  const canManage = isOM
   const [rows, setRows] = useState<AgentRow[]>([])
   const [loading, setLoading] = useState(true)
   const [msg, setMsg] = useState<string | null>(null)
@@ -172,8 +172,10 @@ export default function AgentsPage() {
 
   // Existing agent accounts (primary role 'agent') that are not linked to
   // an agent record yet — offered in the create form's account picker.
+  // Updating profiles.agent_id is primary-owner-only in RLS, so co_owner /
+  // manager do not fetch or submit this picker.
   const loadLinkable = useCallback(async () => {
-    if (!canManage) return
+    if (!isPrimaryOwner) return
     const { data } = await supabase
       .from('profiles')
       .select('id, username, display_name, role, agent_id')
@@ -181,7 +183,7 @@ export default function AgentsPage() {
       .is('agent_id', null)
       .order('username', { ascending: true })
     setLinkable((data ?? []) as LinkableProfile[])
-  }, [canManage])
+  }, [isPrimaryOwner])
 
   useEffect(() => {
     loadLinkable()
@@ -238,8 +240,8 @@ export default function AgentsPage() {
         setMsg(`Agent ဆောက်ပြီးပါပြီ၊ အစအပေါင် သိမ်း၍ မရပါ: ${friendlyError(dErr)}`)
       }
     }
-    // Optional: link an existing agent login account to the new agent.
-    if (linkUserId) {
+    // Optional: link an existing agent login account to the new agent (owner only).
+    if (isPrimaryOwner && linkUserId) {
       const { error: lErr } = await supabase
         .from('profiles')
         .update({ agent_id: newId })
@@ -576,20 +578,22 @@ export default function AgentsPage() {
               />
             </Field>
           </div>
-          <Field label="ချိတ်ဆက်မည့် အကောင့် (ရွေးချယ်နိုင်)">
-            <select
-              value={linkUserId}
-              onChange={(e) => setLinkUserId(e.target.value)}
-              className={inputCls}
-            >
-              <option value="">မချိတ်ဆက်ပါ</option>
-              {linkable.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.display_name?.trim() ? `${personName(p)} (${p.username})` : p.username}
-                </option>
-              ))}
-            </select>
-          </Field>
+          {isPrimaryOwner && (
+            <Field label="ချိတ်ဆက်မည့် အကောင့် (ရွေးချယ်နိုင်)">
+              <select
+                value={linkUserId}
+                onChange={(e) => setLinkUserId(e.target.value)}
+                className={inputCls}
+              >
+                <option value="">မချိတ်ဆက်ပါ</option>
+                {linkable.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.display_name?.trim() ? `${personName(p)} (${p.username})` : p.username}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
           <Field label="မှတ်ချက်">
             <input value={agentNotes} onChange={(e) => setAgentNotes(e.target.value)} className={inputCls} />
           </Field>

@@ -1,8 +1,9 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { isConfigured, supabase, usernameToEmail } from '../lib/supabase'
 import type { Profile } from '../lib/types'
 import { fmtTime12 } from '../lib/types'
+import { deriveAuthRoles } from '../lib/roles'
 import {
   loadProfileWithRetry,
   resolveRestoredProfile,
@@ -27,17 +28,17 @@ interface AuthState {
   session: Session | null
   profile: Profile | null
   profileStatus: ProfileLoadStatus
-  /** Effective roles: primary role + user_roles extras; co_owner implies manager. */
+  /** Effective roles derived solely from the primary profile role (co_owner implies manager). */
   roles: string[]
+  /** True ONLY for an active primary `owner` (matches DB `app_role() = 'owner'`). */
+  isPrimaryOwner: boolean
+  /** True for active primary `owner`, `co_owner`, or `manager` (matches DB `is_owner_manager()`). */
+  isOM: boolean
+  /** True for active primary `owner`, `co_owner`, `manager`, or `staff` (matches DB `is_staff_plus()`). */
+  isStaffPlus: boolean
   signIn: (username: string, pin: string) => Promise<{ error?: string }>
   signOut: () => Promise<void>
   refreshProfile: () => Promise<void>
-}
-
-function effectiveRoles(primary: string, extras: string[]): string[] {
-  const set = new Set<string>([primary, ...extras])
-  if (set.has('co_owner')) set.add('manager')
-  return [...set]
 }
 
 const AuthContext = createContext<AuthState | null>(null)
@@ -77,7 +78,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null)
   const [profile, setProfile] = useState<Profile | null>(null)
   const [profileStatus, setProfileStatus] = useState<ProfileLoadStatus>('loading')
-  const [roles, setRoles] = useState<string[]>([])
   // Mirror of the loaded profile so an errored (re)load can never clear a
   // profile that is already on screen.
   const profileRef = useRef<Profile | null>(null)
@@ -86,34 +86,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // account's error banner would be lost on unmount/remount.
   const signingInRef = useRef(false)
 
-  const loadRoles = useCallback(async (p: Profile) => {
-    const { data: extra } = await supabase
-      .from('user_roles')
-      .select('role')
-      .eq('profile_id', p.id)
-    setRoles(
-      effectiveRoles(
-        p.role,
-        ((extra ?? []) as { role: string }[]).map((r) => r.role),
-      ),
-    )
-  }, [])
-
-  const applyProfile = useCallback(
-    async (p: Profile) => {
-      profileRef.current = p
-      setProfile(p)
-      setProfileStatus('ready')
-      await loadRoles(p)
-    },
-    [loadRoles],
+  const { roles, isPrimaryOwner, isOM, isStaffPlus } = useMemo(
+    () => deriveAuthRoles(profile),
+    [profile],
   )
+
+  const applyProfile = useCallback((p: Profile) => {
+    profileRef.current = p
+    setProfile(p)
+    setProfileStatus('ready')
+  }, [])
 
   const clearAuthState = useCallback(() => {
     profileRef.current = null
     setProfile(null)
     setProfileStatus('loading')
-    setRoles([])
     setSession(null)
   }, [])
 
@@ -123,7 +110,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const outcome = await loadProfileWithRetry(() => queryProfileOnce(userId))
       const decision = resolveRestoredProfile(outcome, Boolean(profileRef.current))
       if (decision.action === 'apply') {
-        await applyProfile(decision.profile)
+        applyProfile(decision.profile)
       } else if (decision.action === 'sign_out_inactive') {
         // Deactivated while already signed in (Pack 2 / D4a): mirror signIn()
         // by terminating the browser session immediately.
@@ -133,7 +120,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // A successful empty result is the only proof the row is absent.
         profileRef.current = null
         setProfile(null)
-        setRoles([])
         setProfileStatus('missing')
       } else if (decision.action === 'error') {
         // All attempts errored and nothing is loaded: a connection
@@ -170,7 +156,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         profileRef.current = null
         setProfile(null)
         setProfileStatus('loading')
-        setRoles([])
       }
     })
     return () => sub.subscription.unsubscribe()
@@ -220,7 +205,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           return { error: decision.error }
         }
         setSession(data.session)
-        await applyProfile(decision.profile)
+        applyProfile(decision.profile)
         try {
           await supabase.rpc('clear_login_failures')
         } catch {
@@ -240,7 +225,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     profileRef.current = null
     setProfile(null)
     setProfileStatus('loading')
-    setRoles([])
     setSession(null)
   }, [])
 
@@ -257,6 +241,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         profile,
         profileStatus,
         roles,
+        isPrimaryOwner,
+        isOM,
+        isStaffPlus,
         signIn,
         signOut,
         refreshProfile,

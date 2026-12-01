@@ -213,7 +213,7 @@ const BRIEF_SEVERITY: Record<
  * is not exported): same month_locks rows and lock/unlock calls.
  */
 function MonthLockSection() {
-  const { profile } = useAuth()
+  const { profile, isPrimaryOwner } = useAuth()
   const [locks, setLocks] = useState<string[]>([])
   const [month, setMonth] = useState('')
   const [msg, setMsg] = useState<string | null>(null)
@@ -271,7 +271,7 @@ function MonthLockSection() {
           {locks.map((m) => (
             <li key={m} className="flex items-center justify-between gap-2">
               <span>🔒 {m.slice(0, 7)}</span>
-              {profile?.role === 'owner' && (
+              {isPrimaryOwner && (
                 <SecondaryButton size="sm" onClick={() => onUnlock(m)}>
                   ပြန်ဖွင့်ရန်
                 </SecondaryButton>
@@ -285,7 +285,7 @@ function MonthLockSection() {
 }
 
 export default function ReportsPage() {
-  const { profile } = useAuth()
+  const { profile, isOM } = useAuth()
   const today = todayYangon()
   const [from, setFrom] = useState(`${today.slice(0, 7)}-01`)
   const [to, setTo] = useState(monthEnd(today))
@@ -1247,7 +1247,7 @@ export default function ReportsPage() {
         </>
       )}
 
-      {(profile?.role === 'owner' || profile?.role === 'manager') && <MonthLockSection />}
+      {isOM && <MonthLockSection />}
     </div>
   )
 }
