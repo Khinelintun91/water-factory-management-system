@@ -1,12 +1,15 @@
 /**
- * Pure client helpers for Agent Monitor v1 (migration 0056).
+ * Pure client helpers for Agent Monitor v1 + v1.1 Silence Alert (migrations 0056–0057).
  *
- * All heavy bottle-leak math runs server-side in `public.agent_bottle_monitor()`.
- * This module handles row normalization, urgency sorting, traffic-light labels,
- * deposit-capacity chip formatting, and summary counts.
+ * All heavy bottle-leak and dock-silence math runs server-side in
+ * `public.agent_bottle_monitor()`. This module handles row normalization,
+ * urgency sorting (URGENT silence promoted above RED -> YELLOW -> GREY -> GREEN;
+ * WATCH keeps normal colour order), traffic-light labels, deposit-capacity chip,
+ * silence alert banner summary, and summary counts.
  */
 
 export type MonitorColour = 'RED' | 'YELLOW' | 'GREEN' | 'GREY'
+export type SilenceLevel = 'URGENT' | 'WATCH' | 'NONE'
 
 export interface MonitorWeek {
   date: string
@@ -46,6 +49,10 @@ export interface AgentMonitorRow {
   paused_holding: PausedHolder[]
   total_delivered: number
   total_returned: number
+  op_days_silent: number
+  del_gap_28: number | null
+  silence_level: SilenceLevel
+  silence_text: string
 }
 
 const COLOUR_RANK: Record<MonitorColour, number> = {
@@ -67,11 +74,20 @@ export function colourLabel(colour: MonitorColour): string {
 }
 
 /**
- * Urgency sort: RED (eff asc) → YELLOW (eff asc) → GREY → GREEN (eff asc),
- * with deterministic code/name tiebreak.
+ * Urgency sort:
+ *   1. URGENT silence cards promoted to the very top (op_days_silent desc, then colour/eff)
+ *   2. All other cards (including WATCH silence) keep RED (eff asc) -> YELLOW (eff asc)
+ *      -> GREY -> GREEN (eff asc), with deterministic code/name tiebreak.
  */
 export function sortMonitorRows(rows: readonly AgentMonitorRow[]): AgentMonitorRow[] {
   return [...rows].sort((a, b) => {
+    const aUrgent = a.silence_level === 'URGENT' ? 0 : 1
+    const bUrgent = b.silence_level === 'URGENT' ? 0 : 1
+    if (aUrgent !== bUrgent) return aUrgent - bUrgent
+    if (aUrgent === 0 && a.op_days_silent !== b.op_days_silent) {
+      return b.op_days_silent - a.op_days_silent
+    }
+
     const rDiff = COLOUR_RANK[a.colour] - COLOUR_RANK[b.colour]
     if (rDiff !== 0) return rDiff
     if (a.colour !== 'GREY') {
@@ -84,6 +100,46 @@ export function sortMonitorRows(rows: readonly AgentMonitorRow[]): AgentMonitorR
     if (aCode !== bCode) return aCode.localeCompare(bCode)
     return a.name.localeCompare(b.name)
   })
+}
+
+export interface SilenceAlertSummary {
+  urgent: AgentMonitorRow[]
+  watchCount: number
+  hasAny: boolean
+}
+
+export function summarizeSilenceAlerts(rows: readonly AgentMonitorRow[]): SilenceAlertSummary {
+  const urgent: AgentMonitorRow[] = []
+  let watchCount = 0
+  for (const r of rows) {
+    if (r.silence_level === 'URGENT') urgent.push(r)
+    else if (r.silence_level === 'WATCH') watchCount += 1
+  }
+  urgent.sort((a, b) => {
+    if (a.op_days_silent !== b.op_days_silent) return b.op_days_silent - a.op_days_silent
+    const aCode = a.code ?? ''
+    const bCode = b.code ?? ''
+    if (aCode !== bCode) return aCode.localeCompare(bCode)
+    return a.name.localeCompare(b.name)
+  })
+  return {
+    urgent,
+    watchCount,
+    hasAny: urgent.length > 0 || watchCount > 0,
+  }
+}
+
+export interface SilenceChipInfo {
+  level: 'URGENT' | 'WATCH'
+  text: string
+}
+
+export function silenceChip(
+  level: SilenceLevel,
+  text: string,
+): SilenceChipInfo | null {
+  if (level === 'NONE' || !text.trim()) return null
+  return { level, text }
 }
 
 export interface CapacityChipInfo {
@@ -156,6 +212,11 @@ function asColour(v: unknown): MonitorColour {
   return 'GREY'
 }
 
+function asSilenceLevel(v: unknown): SilenceLevel {
+  if (v === 'URGENT' || v === 'WATCH' || v === 'NONE') return v
+  return 'NONE'
+}
+
 export function parseMonitorRows(raw: unknown): AgentMonitorRow[] {
   if (!Array.isArray(raw)) return []
   return raw.map((item) => {
@@ -204,6 +265,10 @@ export function parseMonitorRows(raw: unknown): AgentMonitorRow[] {
       paused_holding,
       total_delivered: asInt(r.total_delivered),
       total_returned: asInt(r.total_returned),
+      op_days_silent: asInt(r.op_days_silent),
+      del_gap_28: asNullableNumber(r.del_gap_28),
+      silence_level: asSilenceLevel(r.silence_level),
+      silence_text: typeof r.silence_text === 'string' ? r.silence_text : '',
     }
   })
 }

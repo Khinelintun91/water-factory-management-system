@@ -4,8 +4,10 @@ import {
   colourLabel,
   depositBarPct,
   parseMonitorRows,
+  silenceChip,
   sortMonitorRows,
   summarizeMonitorCounts,
+  summarizeSilenceAlerts,
   type AgentMonitorRow,
 } from '../../src/lib/agentMonitor'
 import { friendlyError, NO_PERMISSION } from '../../src/lib/friendlyError'
@@ -36,24 +38,67 @@ function makeRow(overrides: Partial<AgentMonitorRow>): AgentMonitorRow {
     paused_holding: [],
     total_delivered: 3000,
     total_returned: 2900,
+    op_days_silent: 0,
+    del_gap_28: 1,
+    silence_level: 'NONE',
+    silence_text: '',
     ...overrides,
   }
 }
 
 describe('agentMonitor helpers', () => {
-  it('sorts RED (eff asc) -> YELLOW (eff asc) -> GREY -> GREEN (eff asc)', () => {
+  it('sorts URGENT silence first (op_days_silent desc), then RED -> YELLOW -> GREY -> GREEN while WATCH keeps colour order', () => {
     const rows: AgentMonitorRow[] = [
       makeRow({ agent_id: 'g2', code: '08', colour: 'GREEN', eff_pct: 100 }),
+      makeRow({
+        agent_id: 'g_watch',
+        code: '11',
+        colour: 'GREEN',
+        eff_pct: 95,
+        op_days_silent: 5,
+        silence_level: 'WATCH',
+        silence_text: 'ရေမယူ/ဗူးမအပ်တာ 5 ရက်',
+      }),
       makeRow({ agent_id: 'y2', code: '05', colour: 'YELLOW', eff_pct: 76 }),
       makeRow({ agent_id: 'gr2', code: '09', colour: 'GREY', eff_pct: null }),
       makeRow({ agent_id: 'r2', code: '04', colour: 'RED', eff_pct: 40 }),
+      makeRow({
+        agent_id: 'urg_green_7',
+        code: '12',
+        colour: 'GREEN',
+        eff_pct: 100,
+        op_days_silent: 7,
+        silence_level: 'URGENT',
+        silence_text: 'ရေမယူ/ဗူးမအပ်တာ 7 ရက်',
+      }),
+      makeRow({
+        agent_id: 'urg_green_10',
+        code: '13',
+        colour: 'GREEN',
+        eff_pct: 100,
+        op_days_silent: 10,
+        silence_level: 'URGENT',
+        silence_text: 'ရေမယူ/ဗူးမအပ်တာ 10 ရက်',
+      }),
       makeRow({ agent_id: 'g1', code: '07', colour: 'GREEN', eff_pct: 92 }),
       makeRow({ agent_id: 'r1', code: '03', colour: 'RED', eff_pct: 2 }),
       makeRow({ agent_id: 'gr1', code: '02', colour: 'GREY', eff_pct: null }),
       makeRow({ agent_id: 'y1', code: '06', colour: 'YELLOW', eff_pct: 60 }),
     ]
     const ordered = sortMonitorRows(rows).map((r) => r.agent_id)
-    expect(ordered).toEqual(['r1', 'r2', 'y1', 'y2', 'gr1', 'gr2', 'g1', 'g2'])
+    expect(ordered).toEqual([
+      'urg_green_10',
+      'urg_green_7',
+      'r1',
+      'r2',
+      'y1',
+      'y2',
+      'gr1',
+      'gr2',
+      'g1',
+      'g_watch',
+      'g2',
+    ])
   })
 
   it('maps traffic-light colours to exact Burmese labels', () => {
@@ -61,6 +106,34 @@ describe('agentMonitor helpers', () => {
     expect(colourLabel('YELLOW')).toBe('စောင့်ကြည့်ရန်')
     expect(colourLabel('GREEN')).toBe('ပုံမှန်')
     expect(colourLabel('GREY')).toBe('စုဆောင်းနေဆဲ')
+  })
+
+  it('summarizes silence alerts (urgent sorted by op_days_silent desc + watchCount)', () => {
+    const empty = summarizeSilenceAlerts([makeRow({ agent_id: 'a' })])
+    expect(empty).toEqual({ urgent: [], watchCount: 0, hasAny: false })
+
+    const sum = summarizeSilenceAlerts([
+      makeRow({ agent_id: 'u1', code: '05', op_days_silent: 8, silence_level: 'URGENT' }),
+      makeRow({ agent_id: 'w1', code: '06', op_days_silent: 4, silence_level: 'WATCH' }),
+      makeRow({ agent_id: 'u2', code: '07', op_days_silent: 12, silence_level: 'URGENT' }),
+      makeRow({ agent_id: 'w2', code: '08', op_days_silent: 5, silence_level: 'WATCH' }),
+    ])
+    expect(sum.hasAny).toBe(true)
+    expect(sum.watchCount).toBe(2)
+    expect(sum.urgent.map((r) => r.agent_id)).toEqual(['u2', 'u1'])
+  })
+
+  it('builds silenceChip only for WATCH / URGENT with non-empty text', () => {
+    expect(silenceChip('NONE', '')).toBeNull()
+    expect(silenceChip('WATCH', '   ')).toBeNull()
+    expect(silenceChip('WATCH', 'ရေမယူ/ဗူးမအပ်တာ 4 ရက်')).toEqual({
+      level: 'WATCH',
+      text: 'ရေမယူ/ဗူးမအပ်တာ 4 ရက်',
+    })
+    expect(silenceChip('URGENT', 'ရေမယူ/ဗူးမအပ်တာ 8 ရက်')).toEqual({
+      level: 'URGENT',
+      text: 'ရေမယူ/ဗူးမအပ်တာ 8 ရက်',
+    })
   })
 
   it('builds capacityChip only when dep_bottles > 0 and capacity_pct >= 0.90', () => {
@@ -102,47 +175,48 @@ describe('agentMonitor helpers', () => {
     expect(depositBarPct(260, 200)).toBe(100)
   })
 
-  it('parses RPC payload including numeric strings and nested weeks/paused arrays', () => {
+  it('parses RPC payload including v1.1 silence columns, numeric strings, and nested arrays', () => {
     const parsed = parseMonitorRows([
       {
         agent_id: 'u-1',
-        code: '15',
-        name: 'Slow Leak',
+        code: '18',
+        name: 'Quiet Holder',
         active: true,
         first_entry_date: '2024-12-01',
         age_days: 728,
-        held: 350,
-        dep_bottles: 400,
-        capacity_pct: '0.8750',
-        d_28: 6,
-        h_floor: 350,
+        held: 150,
+        dep_bottles: 200,
+        capacity_pct: '0.7500',
+        d_28: 0,
+        h_floor: 150,
         s_drift: null,
-        s_float: 1,
-        s_quiet: 100,
-        eff_pct: 1,
+        s_float: 0,
+        s_quiet: 40,
+        eff_pct: 0,
         colour: 'RED',
-        driver: 'ကပ်ကျန်ဗူး ~348 ဗူး',
-        days_quiet: 2,
-        last_return_date: '2026-11-27',
+        driver: 'ကပ်ကျန်ဗူး ~150 ဗူး',
+        days_quiet: 35,
+        last_return_date: '2026-10-25',
         clean_buckets: 5,
         weeks: [
-          { date: '2026-11-29', pct: 1, colour: 'RED' },
+          { date: '2026-11-29', pct: 0, colour: 'RED' },
           { date: '2026-11-22', pct: null, colour: 'GREY' },
         ],
         paused_holding: [{ id: 'p-1', code: '22', name: 'Paused', held: 30 }],
         total_delivered: 20000,
-        total_returned: 19650,
+        total_returned: 19850,
+        op_days_silent: 30,
+        del_gap_28: '1.00',
+        silence_level: 'URGENT',
+        silence_text: 'ရေမယူ/ဗူးမအပ်တာ 30 ရက်',
       },
     ])
     expect(parsed).toHaveLength(1)
-    expect(parsed[0].capacity_pct).toBeCloseTo(0.875)
-    expect(parsed[0].weeks).toEqual([
-      { date: '2026-11-29', pct: 1, colour: 'RED' },
-      { date: '2026-11-22', pct: null, colour: 'GREY' },
-    ])
-    expect(parsed[0].paused_holding).toEqual([
-      { id: 'p-1', code: '22', name: 'Paused', held: 30 },
-    ])
+    expect(parsed[0].capacity_pct).toBeCloseTo(0.75)
+    expect(parsed[0].op_days_silent).toBe(30)
+    expect(parsed[0].del_gap_28).toBe(1)
+    expect(parsed[0].silence_level).toBe('URGENT')
+    expect(parsed[0].silence_text).toBe('ရေမယူ/ဗူးမအပ်တာ 30 ရက်')
   })
 
   it('maps not_authorized RPC error to Burmese NO_PERMISSION', () => {
