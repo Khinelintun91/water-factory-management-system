@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../lib/supabase'
 import { friendlyError } from '../lib/friendlyError'
 import { formatMoneyInput, parseMoneyDigits } from '../lib/moneyInput'
 import { fetchAll } from '../lib/fetchAll'
+import {
+  shouldResetInitStockConfirm,
+  shouldResetResolveCountConfirm,
+} from '../lib/pack2Guards'
 import {
   FLEET_EVENT_KIND_LABELS,
   bottleCountStatusLabel,
@@ -80,6 +84,8 @@ export default function InventoryPage() {
   const [initFilled, setInitFilled] = useState('')
   const [initEmpty, setInitEmpty] = useState('')
   const [initNote, setInitNote] = useState('')
+  const [confirmInit, setConfirmInit] = useState(false)
+  const initSnapRef = useRef({ filled: '', empty: '' })
 
   // Blind physical count modal state
   const [countModalOpen, setCountModalOpen] = useState(false)
@@ -93,6 +99,15 @@ export default function InventoryPage() {
   // Inline resolution disclosure for an existing open count
   const [inlineResolveOpen, setInlineResolveOpen] = useState(false)
   const [inlineReason, setInlineReason] = useState('')
+
+  // Shared two-step confirmation for BOTH resolve_bottle_count call sites
+  // (inline card and blind-count modal).
+  const [pendingResolve, setPendingResolve] = useState<{
+    count: BottleCount
+    reason: string
+    mode: 'writeoff' | 'surplus'
+    fromModal: boolean
+  } | null>(null)
 
   // Owner fleet event form (purchase / factory_loss only)
   const [evKind, setEvKind] = useState<'purchase' | 'factory_loss'>('purchase')
@@ -170,6 +185,30 @@ export default function InventoryPage() {
     [initFilled, initEmpty, summary],
   )
 
+  // Reset OA-11 confirmation panels whenever underlying form inputs change.
+  useEffect(() => {
+    if (
+      confirmInit &&
+      shouldResetInitStockConfirm(initSnapRef.current, { filled: initFilled, empty: initEmpty })
+    ) {
+      setConfirmInit(false)
+    }
+  }, [confirmInit, initFilled, initEmpty])
+
+  useEffect(() => {
+    if (!pendingResolve) return
+    const currentReason = pendingResolve.fromModal ? modalReason : inlineReason
+    const currentMode = pendingResolve.count.diff < 0 ? 'writeoff' : 'surplus'
+    if (
+      shouldResetResolveCountConfirm(
+        { reason: pendingResolve.reason, mode: pendingResolve.mode },
+        { reason: currentReason.trim(), mode: currentMode },
+      )
+    ) {
+      setPendingResolve(null)
+    }
+  }, [pendingResolve, inlineReason, modalReason])
+
   function openBlindModal() {
     setBlindFilled('')
     setBlindEmpty('')
@@ -177,6 +216,7 @@ export default function InventoryPage() {
     setModalError(null)
     setModalResolveOpen(false)
     setModalReason('')
+    setPendingResolve(null)
     setCountModalOpen(true)
   }
 
@@ -186,14 +226,30 @@ export default function InventoryPage() {
     setModalError(null)
     setModalResolveOpen(false)
     setModalReason('')
+    setPendingResolve(null)
   }
 
-  async function onInitialize(e: FormEvent) {
+  function onInitialize(e: FormEvent) {
     e.preventDefault()
     if (busy) return
     const f = parseNonNegativeInt(initFilled)
     const em = parseNonNegativeInt(initEmpty)
     if (f === null || em === null) {
+      setMsg('အပြည့် နှင့် ဗူးခွံ အရေအတွက် မှန်ကန်စွာ ထည့်ပါ')
+      return
+    }
+    setMsg(null)
+    setOkMsg(null)
+    initSnapRef.current = { filled: initFilled, empty: initEmpty }
+    setConfirmInit(true)
+  }
+
+  async function doInitialize() {
+    if (busy) return
+    const f = parseNonNegativeInt(initFilled)
+    const em = parseNonNegativeInt(initEmpty)
+    if (f === null || em === null) {
+      setConfirmInit(false)
       setMsg('အပြည့် နှင့် ဗူးခွံ အရေအတွက် မှန်ကန်စွာ ထည့်ပါ')
       return
     }
@@ -207,9 +263,11 @@ export default function InventoryPage() {
     })
     if (error) {
       setMsg(friendlyError(error))
+      setConfirmInit(false)
       setBusy(false)
       return
     }
+    setConfirmInit(false)
     setInitFilled('')
     setInitEmpty('')
     setInitNote('')
@@ -243,7 +301,7 @@ export default function InventoryPage() {
     setBusy(false)
   }
 
-  async function onResolveCount(
+  function requestResolveCount(
     count: BottleCount,
     reasonText: string,
     fromModal: boolean,
@@ -256,7 +314,15 @@ export default function InventoryPage() {
       else setMsg(errTxt)
       return
     }
-    const mode = count.diff < 0 ? 'writeoff' : 'surplus'
+    if (fromModal) setModalError(null)
+    else setMsg(null)
+    const mode: 'writeoff' | 'surplus' = count.diff < 0 ? 'writeoff' : 'surplus'
+    setPendingResolve({ count, reason: trimmed, mode, fromModal })
+  }
+
+  async function doResolveCount() {
+    if (busy || !pendingResolve) return
+    const { count, reason, mode, fromModal } = pendingResolve
     setBusy(true)
     if (fromModal) setModalError(null)
     else setMsg(null)
@@ -264,14 +330,16 @@ export default function InventoryPage() {
     const { error } = await supabase.rpc('resolve_bottle_count', {
       p_count_id: count.id,
       p_mode: mode,
-      p_reason: trimmed,
+      p_reason: reason,
     })
     if (error) {
       if (fromModal) setModalError(friendlyError(error))
       else setMsg(friendlyError(error))
+      setPendingResolve(null)
       setBusy(false)
       return
     }
+    setPendingResolve(null)
     setInlineResolveOpen(false)
     setInlineReason('')
     if (fromModal) closeBlindModal()
@@ -340,6 +408,57 @@ export default function InventoryPage() {
     )
     await load()
     setBusy(false)
+  }
+
+  function renderResolveConfirm(fromModal: boolean) {
+    if (!pendingResolve || pendingResolve.fromModal !== fromModal) return null
+    const { count, reason, mode } = pendingResolve
+    return (
+      <div className="space-y-2.5 rounded-xl border border-red-300 bg-red-50/80 p-3 text-xs dark:border-red-900 dark:bg-red-950/30">
+        <p className="font-semibold text-red-800 dark:text-red-200">
+          {mode === 'writeoff'
+            ? `စာရင်းလျှော့ရန် အတည်ပြုပါ (${fmtSignedQty(count.diff)})`
+            : `စာရင်းညှိရန် အတည်ပြုပါ (${fmtSignedQty(count.diff)})`}
+        </p>
+        <div className="space-y-0.5 text-stone-700 dark:text-neutral-200">
+          <div>
+            အမျိုးအစား:{' '}
+            <strong>
+              {mode === 'writeoff'
+                ? 'ကွာဟချက် စာရင်းလျှော့ (writeoff)'
+                : 'ကွာဟချက် အပိုစာရင်းညှိ (surplus)'}
+            </strong>
+          </div>
+          <div>
+            ကွာဟချက်: <strong className="tabular-nums">{fmtSignedQty(count.diff)}</strong>
+          </div>
+          <div>
+            အကြောင်းရင်း: <strong>{reason}</strong>
+          </div>
+        </div>
+        <p className="text-red-700 dark:text-red-300">
+          ဤဖြေရှင်းမှုသည် ယနေ့အတွင်းသာ ပြန်ဖျက်နိုင်ပြီး နောက်နေ့တွင် အပြီးတိုင် သတ်မှတ်သွားပါမည်။
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <DangerButton
+            size="sm"
+            disabled={busy}
+            onClick={() => void doResolveCount()}
+            className="flex-1"
+          >
+            {busy ? 'သိမ်းနေပါတယ်…' : 'သေချာပါတယ်, အတည်ပြုမည်'}
+          </DangerButton>
+          <SecondaryButton
+            size="sm"
+            disabled={busy}
+            onClick={() => setPendingResolve(null)}
+            className="flex-1"
+          >
+            မလုပ်တော့ပါ
+          </SecondaryButton>
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -422,9 +541,52 @@ export default function InventoryPage() {
                   {openingPreview !== null ? fmtQty(openingPreview) : '—'}
                 </span>
               </div>
-              <PrimaryButton type="submit" disabled={busy || openingPreview === null} className="w-full">
-                {busy ? 'သိမ်းနေပါတယ်…' : 'စတင်သတ်မှတ်မည်'}
-              </PrimaryButton>
+              {confirmInit && openingPreview !== null ? (
+                <div className="space-y-2.5 rounded-xl border border-red-300 bg-red-50/80 p-3.5 text-sm dark:border-red-900 dark:bg-red-950/30">
+                  <p className="font-semibold text-red-800 dark:text-red-200">
+                    ဗူးစတော့ စတင်သတ်မှတ်ရန် အတည်ပြုပါ
+                  </p>
+                  <div className="grid grid-cols-2 gap-1.5 text-xs tabular-nums text-stone-700 dark:text-neutral-200">
+                    <div>
+                      စက်ရုံထဲ အပြည့်: <strong>{fmtQty(parseNonNegativeInt(initFilled) ?? 0)}</strong>
+                    </div>
+                    <div>
+                      စက်ရုံထဲ ဗူးခွံ: <strong>{fmtQty(parseNonNegativeInt(initEmpty) ?? 0)}</strong>
+                    </div>
+                    <div>
+                      ကိုယ်စားလှယ်လက်ထဲ: <strong>{fmtQty(summary.with_agents)}</strong>
+                    </div>
+                    <div>
+                      စက်ရုံပိုင် စုစုပေါင်း: <strong>{fmtQty(openingPreview)}</strong>
+                    </div>
+                  </div>
+                  <p className="text-xs font-medium text-red-700 dark:text-red-300">
+                    တစ်ကြိမ်သာ သတ်မှတ်နိုင်ပြီး ပြန်ဖျက်/ပြန်ပြင်၍ မရပါ။ ကိန်းဂဏန်းများ မှန်ကန်ကြောင်း သေချာစစ်ဆေးပြီးမှ အတည်ပြုပါ။
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <DangerButton
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void doInitialize()}
+                      className="flex-1"
+                    >
+                      {busy ? 'သိမ်းနေပါတယ်…' : 'သေချာပါတယ်, စတင်သတ်မှတ်မည်'}
+                    </DangerButton>
+                    <SecondaryButton
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setConfirmInit(false)}
+                      className="flex-1"
+                    >
+                      မလုပ်တော့ပါ
+                    </SecondaryButton>
+                  </div>
+                </div>
+              ) : (
+                <PrimaryButton type="submit" disabled={busy || openingPreview === null} className="w-full">
+                  {busy ? 'သိမ်းနေပါတယ်…' : 'စတင်သတ်မှတ်မည်'}
+                </PrimaryButton>
+              )}
             </form>
           ) : (
             <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
@@ -601,7 +763,10 @@ export default function InventoryPage() {
                   <div className="mt-3 border-t border-amber-200/80 pt-3 dark:border-amber-900/60">
                     <button
                       type="button"
-                      onClick={() => setInlineResolveOpen((v) => !v)}
+                      onClick={() => {
+                        setInlineResolveOpen((v) => !v)
+                        setPendingResolve((p) => (p && !p.fromModal ? null : p))
+                      }}
                       className="text-xs font-medium text-amber-900 underline underline-offset-2 dark:text-amber-200"
                     >
                       {inlineResolveOpen
@@ -624,15 +789,19 @@ export default function InventoryPage() {
                             className={inputCls}
                           />
                         </Field>
-                        <DangerButton
-                          disabled={busy}
-                          onClick={() => void onResolveCount(openCount, inlineReason, false)}
-                          className="w-full"
-                        >
-                          {openCount.diff < 0
-                            ? `လျော့ဗူး ${fmtSignedQty(openCount.diff)} စာရင်းလျှော့မည်`
-                            : `ပိုဗူး ${fmtSignedQty(openCount.diff)} စာရင်းညှိမည်`}
-                        </DangerButton>
+                        {pendingResolve && !pendingResolve.fromModal ? (
+                          renderResolveConfirm(false)
+                        ) : (
+                          <DangerButton
+                            disabled={busy}
+                            onClick={() => requestResolveCount(openCount, inlineReason, false)}
+                            className="w-full"
+                          >
+                            {openCount.diff < 0
+                              ? `လျော့ဗူး ${fmtSignedQty(openCount.diff)} စာရင်းလျှော့မည်`
+                              : `ပိုဗူး ${fmtSignedQty(openCount.diff)} စာရင်းညှိမည်`}
+                          </DangerButton>
+                        )}
                       </div>
                     )}
                   </div>
@@ -705,6 +874,7 @@ export default function InventoryPage() {
                     <input
                       type="date"
                       value={evDate}
+                      max={todayYangon()}
                       onChange={(e) => setEvDate(e.target.value)}
                       className={inputCls}
                     />
@@ -935,6 +1105,7 @@ export default function InventoryPage() {
                           setBlindEmpty('')
                           setModalResolveOpen(false)
                           setModalReason('')
+                          setPendingResolve(null)
                         }}
                         className="flex-1"
                       >
@@ -946,7 +1117,10 @@ export default function InventoryPage() {
                       <div className="border-t border-stone-200 pt-3 dark:border-neutral-800">
                         <button
                           type="button"
-                          onClick={() => setModalResolveOpen((v) => !v)}
+                          onClick={() => {
+                            setModalResolveOpen((v) => !v)
+                            setPendingResolve((p) => (p && p.fromModal ? null : p))
+                          }}
                           className="text-xs font-medium text-stone-700 underline underline-offset-2 dark:text-neutral-300"
                         >
                           {modalResolveOpen
@@ -965,15 +1139,19 @@ export default function InventoryPage() {
                                 className={inputCls}
                               />
                             </Field>
-                            <DangerButton
-                              disabled={busy}
-                              onClick={() => void onResolveCount(submittedCount, modalReason, true)}
-                              className="w-full"
-                            >
-                              {submittedCount.diff < 0
-                                ? `လျော့ဗူး ${fmtSignedQty(submittedCount.diff)} စာရင်းလျှော့မည်`
-                                : `ပိုဗူး ${fmtSignedQty(submittedCount.diff)} စာရင်းညှိမည်`}
-                            </DangerButton>
+                            {pendingResolve && pendingResolve.fromModal ? (
+                              renderResolveConfirm(true)
+                            ) : (
+                              <DangerButton
+                                disabled={busy}
+                                onClick={() => requestResolveCount(submittedCount, modalReason, true)}
+                                className="w-full"
+                              >
+                                {submittedCount.diff < 0
+                                  ? `လျော့ဗူး ${fmtSignedQty(submittedCount.diff)} စာရင်းလျှော့မည်`
+                                  : `ပိုဗူး ${fmtSignedQty(submittedCount.diff)} စာရင်းညှိမည်`}
+                              </DangerButton>
+                            )}
                           </div>
                         )}
                       </div>

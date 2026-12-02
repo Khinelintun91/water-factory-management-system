@@ -22,6 +22,7 @@ import { fmtDateTime12 } from '../lib/types'
 import { fetchStaffDirectory, receiverName } from '../lib/staffDirectory'
 import { FACE_TIERS, type FaceTier } from '../lib/cardFace'
 import { NavIcon } from '../components/icons'
+import MonthLockCard from '../components/MonthLockCard'
 import {
   Card,
   CardTitle,
@@ -113,108 +114,6 @@ function BackupCard() {
         </div>
       </div>
       {msg && <p className="mt-2 text-sm">{msg}</p>}
-    </Card>
-  )
-}
-
-function MonthLockCard() {
-  const { profile, isPrimaryOwner } = useAuth()
-  const [locks, setLocks] = useState<string[]>([])
-  const [showLocks, setShowLocks] = useState(false)
-  const [month, setMonth] = useState('')
-  const [msg, setMsg] = useState<string | null>(null)
-
-  const load = useCallback(async () => {
-    const { data } = await supabase.from('month_locks').select('month').order('month', { ascending: false })
-    setLocks(((data ?? []) as { month: string }[]).map((r) => r.month))
-  }, [])
-
-  useEffect(() => {
-    load()
-  }, [load])
-
-  async function onLock() {
-    if (!month) {
-      setMsg('လ ရွေးပါ')
-      return
-    }
-    setMsg(null)
-    const { error } = await supabase
-      .from('month_locks')
-      .insert({ month: `${month}-01`, locked_by: profile?.id ?? null })
-    if (error) setMsg(friendlyError(error))
-    await load()
-  }
-
-  async function onUnlock(m: string) {
-    if (!confirm(`${m.slice(0, 7)} ကို lock ပြန်ဖွင့်မှာ သေချာပါသလား?`)) return
-    setMsg(null)
-    const { error } = await supabase.from('month_locks').delete().eq('month', m)
-    if (error) setMsg(friendlyError(error))
-    await load()
-  }
-
-  return (
-    <Card>
-      <CardTitle>လ ပိတ်ခြင်း (Month Lock)</CardTitle>
-      <p className="mt-1 text-sm opacity-80">
-        ပိတ်ထားသော လအတွင်း မည်သည့် မှတ်တမ်ကိုမှ ပြင်/ဖျက်/ထည့် လုပ်၍ မရပါ (ပိုင်ရှင် အပါအဝင်)။
-      </p>
-      <div className="mt-3 flex gap-2">
-        <input
-          type="month"
-          value={month}
-          onChange={(e) => setMonth(e.target.value)}
-          className={`${inputCls} min-w-0 flex-1`}
-        />
-        <PrimaryButton onClick={onLock} className="shrink-0">
-          ပိတ်ရန်
-        </PrimaryButton>
-      </div>
-      {msg && <p className="mt-2 text-sm text-red-600">{msg}</p>}
-      {locks.length > 0 && (
-        <>
-          <button
-            type="button"
-            onClick={() => setShowLocks((v) => !v)}
-            aria-expanded={showLocks}
-            className="mt-3 flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl bg-stone-50 px-3 py-2 text-left text-sm font-medium transition active:scale-[0.99] dark:bg-neutral-800/70"
-          >
-            <span>🔒 ပိတ်ထားသော လ: {locks.length} လ</span>
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className={`h-5 w-5 shrink-0 opacity-70 transition-transform ${showLocks ? 'rotate-180' : ''}`}
-              aria-hidden="true"
-            >
-              <path d="m6 9 6 6 6-6" />
-            </svg>
-          </button>
-          <div
-            aria-hidden={!showLocks}
-            className={`grid transition-[grid-template-rows] duration-300 ease-out motion-reduce:transition-none ${showLocks ? '[grid-template-rows:1fr]' : '[grid-template-rows:0fr]'}`}
-          >
-            <div className="min-h-0 overflow-hidden">
-              <ul className="space-y-1.5 pt-2.5 text-sm">
-                {locks.map((m) => (
-                  <li key={m} className="flex items-center justify-between gap-2">
-                    <span>🔒 {m.slice(0, 7)}</span>
-                    {isPrimaryOwner && (
-                      <SecondaryButton size="sm" onClick={() => onUnlock(m)}>
-                        ပြန်ဖွင့်ရန်
-                      </SecondaryButton>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </div>
-        </>
-      )}
     </Card>
   )
 }
@@ -1071,7 +970,7 @@ export default function HomePage() {
           <h2 className="px-0.5 text-base font-bold">စီမံခန့်ခွဲမှု</h2>
           <div className="grid items-start gap-4 lg:grid-cols-3">
             {role === 'owner' && <BackupCard />}
-            <MonthLockCard />
+            <MonthLockCard collapsible />
           </div>
         </section>
       )}

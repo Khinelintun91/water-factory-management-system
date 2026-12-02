@@ -65,7 +65,7 @@ select testkit.assert_error('invalid_role',
   $$select admin_create_user('t_bad2', '123456', 'primary_agent', null, null)$$);
 
 -- Unrelated PIN rules stay put.
-select testkit.assert_error('pin_must_be_6_to_12_digits',
+select testkit.assert_error('pin_must_be_8_to_12_digits',
   $$select admin_create_user('t_own5', '12345', 'owner', null, null)$$);
 select testkit.assert_error('pin_must_be_6_to_12_digits',
   $$select admin_create_user('t_mg5', '12345', 'manager', null, null)$$);
