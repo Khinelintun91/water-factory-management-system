@@ -7,6 +7,16 @@ import { fetchAll } from '../lib/fetchAll'
 import { exportBackup, getLastBackupAt, isBackupOverdue } from '../lib/backup'
 import { monthlyBackupCsv, monthlyBackupXlsx } from '../lib/exports'
 import {
+  buildEmployeeSummaries,
+  resolveDateOnResume,
+  shouldPollDashboard,
+  summarizeDayTotals,
+  type DayEntryInput,
+  type DayHandoverInput,
+  type DayPaymentInput,
+  type EmpHandoverStatus,
+} from '../lib/homeDashboard'
+import {
   formatMMK,
   personName,
   todayYangon,
@@ -17,6 +27,7 @@ import {
   type BottleStockSummary,
   type DailyEntry,
   type DamageItem,
+  type Role,
 } from '../lib/types'
 import { fmtDateTime12 } from '../lib/types'
 import { fetchStaffDirectory, receiverName } from '../lib/staffDirectory'
@@ -38,6 +49,8 @@ import {
 
 function BackupCard() {
   const [last, setLast] = useState<string | null>(null)
+  const [lastStatus, setLastStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [lastError, setLastError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
   const [bkMonth, setBkMonth] = useState(() => todayYangon().slice(0, 7))
@@ -57,7 +70,16 @@ function BackupCard() {
   }
 
   const load = useCallback(async () => {
-    setLast(await getLastBackupAt())
+    setLastStatus('loading')
+    setLastError(null)
+    const res = await getLastBackupAt()
+    if (!res.ok) {
+      setLastStatus('error')
+      setLastError(friendlyError(res.error))
+      return
+    }
+    setLast(res.value)
+    setLastStatus('ready')
   }, [])
 
   useEffect(() => {
@@ -77,18 +99,37 @@ function BackupCard() {
     setBusy(false)
   }
 
-  const overdue = isBackupOverdue(last)
+  const overdue = lastStatus === 'ready' && isBackupOverdue(last)
 
   return (
     <Card tone={overdue ? 'amber' : 'default'}>
       <CardTitle>ဒေတာ Backup</CardTitle>
-      <p className="mt-1 text-sm opacity-80">
-        နောက်ဆုံး backup: {last ? fmtDateTime12(last) : 'တစ်ခါမှ မလုပ်ရသေးပါ'}
-      </p>
-      {overdue && (
-        <p className="mt-1 text-sm font-medium text-amber-700 dark:text-amber-300">
-          ⚠️ Backup လုပ်ရန် ကျန်နေပါတယ် — တစ်ပတ်မှာ တစ်ကြိမ်တော့ လုပ်ပေးပါ
-        </p>
+      {lastStatus === 'error' ? (
+        <div
+          className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50/70 px-3 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300"
+          role="alert"
+        >
+          <span>Backup အချိန် ဖတ်လို့မရပါ — {lastError ?? 'ပြန်စမ်းပါ'}</span>
+          <SecondaryButton size="sm" onClick={() => void load()}>
+            ပြန်စမ်းပါ
+          </SecondaryButton>
+        </div>
+      ) : (
+        <>
+          <p className="mt-1 text-sm opacity-80">
+            နောက်ဆုံး backup:{' '}
+            {lastStatus === 'loading'
+              ? 'စစ်ဆေးနေပါတယ်…'
+              : last
+                ? fmtDateTime12(last)
+                : 'တစ်ခါမှ မလုပ်ရသေးပါ'}
+          </p>
+          {overdue && (
+            <p className="mt-1 text-sm font-medium text-amber-700 dark:text-amber-300">
+              ⚠️ Backup လုပ်ရန် ကျန်နေပါတယ် — တစ်ပတ်မှာ တစ်ကြိမ်တော့ လုပ်ပေးပါ
+            </p>
+          )}
+        </>
       )}
       <PrimaryButton onClick={onExport} disabled={busy} className="mt-3 w-full">
         {busy ? 'ထုတ်နေပါတယ်…' : '⬇ Backup ဒေါင်းလုပ်'}
@@ -102,6 +143,7 @@ function BackupCard() {
           <input
             type="month"
             value={bkMonth}
+            max={todayYangon().slice(0, 7)}
             onChange={(e) => setBkMonth(e.target.value)}
             className={`${inputCls} min-w-0 flex-1`}
           />
@@ -161,28 +203,37 @@ function AnimCount({ value }: { value: number }) {
   return <>{v.toLocaleString('en-US')}</>
 }
 
-interface DayEntry {
-  delivered_qty: number
-  returned_qty: number
-  amount: number
-  amount_collected: number
-  created_by: string | null
+function handoverBadgeCls(kind: EmpHandoverStatus['kind']): string {
+  switch (kind) {
+    case 'match':
+      return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200'
+    case 'short':
+      return 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300'
+    case 'over':
+      return 'bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-200'
+    case 'pending':
+      return 'bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200'
+    default:
+      return ''
+  }
 }
 
-interface DayPayment {
-  amount: number
-  created_by: string | null
-}
-
-interface EmpSummary {
-  id: string
-  name: string
-  trips: number
-  out: number
-  in: number
-  cash: number
-  debt: number
-  payments: number
+function HandoverBadge({ status }: { status: EmpHandoverStatus }) {
+  if (status.kind === 'none') return null
+  const detail =
+    status.kind === 'short' && status.diff !== null
+      ? ` −${formatMMK(Math.abs(status.diff))}`
+      : status.kind === 'over' && status.diff !== null
+        ? ` +${formatMMK(status.diff)}`
+        : ''
+  return (
+    <span
+      className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ${handoverBadgeCls(status.kind)}`}
+    >
+      {status.label}
+      {detail}
+    </span>
+  )
 }
 
 async function fetchDay<T>(table: string, columns: string, dateCol: string, date: string): Promise<T[]> {
@@ -194,6 +245,7 @@ async function fetchDay<T>(table: string, columns: string, dateCol: string, date
       .select(columns)
       .eq(dateCol, date)
       .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
       .range(from, from + pageSize - 1)
     if (error) throw new Error(error.message)
     const page = (data ?? []) as T[]
@@ -206,11 +258,15 @@ async function fetchDay<T>(table: string, columns: string, dateCol: string, date
 function Dashboard() {
   const { isStaffPlus, isOM } = useAuth()
   const [date, setDate] = useState(todayYangon())
-  const [entries, setEntries] = useState<DayEntry[]>([])
-  const [payments, setPayments] = useState<DayPayment[]>([])
+  const [followingToday, setFollowingToday] = useState(true)
+  const [entries, setEntries] = useState<DayEntryInput[]>([])
+  const [payments, setPayments] = useState<DayPaymentInput[]>([])
+  const [handovers, setHandovers] = useState<DayHandoverInput[]>([])
   const [expenseTotal, setExpenseTotal] = useState(0)
   const [names, setNames] = useState<Map<string, string>>(new Map())
+  const [rolesById, setRolesById] = useState<Map<string, Role>>(new Map())
   const [loading, setLoading] = useState(true)
+  const [hasLoaded, setHasLoaded] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
   const [refreshSec, setRefreshSec] = useState(30)
 
@@ -221,33 +277,76 @@ function Dashboard() {
 
   const load = useCallback(async (d: string) => {
     try {
-      const [en, pm, ex, profs] = await Promise.all([
-        fetchDay<DayEntry>('daily_entries', 'delivered_qty, returned_qty, amount, amount_collected, created_by', 'entry_date', d),
-        fetchDay<DayPayment>('agent_payments', 'amount, created_by', 'payment_date', d),
+      const [en, pm, ex, ho, profs, staffDir] = await Promise.all([
+        fetchDay<DayEntryInput>(
+          'daily_entries',
+          'delivered_qty, returned_qty, amount, amount_collected, created_by, received_by',
+          'entry_date',
+          d,
+        ),
+        fetchDay<DayPaymentInput>(
+          'agent_payments',
+          'amount, created_by, received_by',
+          'payment_date',
+          d,
+        ),
         canSeeExpenses
           ? fetchDay<{ amount: number }>('expenses', 'amount', 'expense_date', d)
           : Promise.resolve<{ amount: number }[]>([]),
-        supabase.from('profiles').select('id, username, display_name'),
+        isOM
+          ? fetchDay<DayHandoverInput>(
+              'cash_handovers',
+              'employee_id, expected, received',
+              'handover_date',
+              d,
+            )
+          : Promise.resolve<DayHandoverInput[]>([]),
+        supabase.from('profiles').select('id, username, display_name, role'),
+        isOM
+          ? Promise.resolve<{ data: { id: string; name: string }[] | null; error: null }>({
+              data: null,
+              error: null,
+            })
+          : supabase.rpc('staff_directory'),
       ])
+      if (profs.error) throw new Error(profs.error.message)
+      if (!isOM && staffDir.error) throw new Error(staffDir.error.message)
+
+      const nextNames = new Map<string, string>()
+      if (!isOM && Array.isArray(staffDir.data)) {
+        for (const row of staffDir.data as { id: string; name: string }[]) {
+          nextNames.set(row.id, row.name)
+        }
+      }
+      const nextRoles = new Map<string, Role>()
+      for (const p of (profs.data ?? []) as {
+        id: string
+        username: string
+        display_name?: string | null
+        role: Role
+      }[]) {
+        nextNames.set(p.id, personName(p))
+        nextRoles.set(p.id, p.role)
+      }
+
       setEntries(en)
       setPayments(pm)
+      setHandovers(ho)
       setExpenseTotal(ex.reduce((s, x) => s + Number(x.amount), 0))
-      setNames(
-        new Map(
-          ((profs.data ?? []) as { id: string; username: string; display_name?: string | null }[]).map(
-            (p) => [p.id, personName(p)] as const,
-          ),
-        ),
-      )
+      setNames(nextNames)
+      setRolesById(nextRoles)
+      setHasLoaded(true)
       setMsg(null)
     } catch (err) {
       setMsg(friendlyError(err))
     }
     setLoading(false)
-  }, [canSeeExpenses])
+  }, [canSeeExpenses, isOM])
 
   useEffect(() => {
     setLoading(true)
+    setHasLoaded(false)
+    setMsg(null)
     load(date)
   }, [load, date])
 
@@ -269,74 +368,130 @@ function Dashboard() {
   loadRef.current = load
   const dateRef = useRef(date)
   dateRef.current = date
+  const followingTodayRef = useRef(followingToday)
+  followingTodayRef.current = followingToday
+
   useEffect(() => {
-    if (!refreshSec) return
-    const t = setInterval(() => {
-      loadRef.current(dateRef.current)
-    }, refreshSec * 1000)
-    return () => clearInterval(t)
+    const syncOnResume = () => {
+      if (document.visibilityState !== 'visible') return
+      const today = todayYangon()
+      const nextDate = resolveDateOnResume({
+        date: dateRef.current,
+        today,
+        followingToday: followingTodayRef.current,
+      })
+      if (nextDate !== dateRef.current) {
+        setDate(nextDate)
+        return
+      }
+      if (nextDate === today) {
+        void loadRef.current(nextDate)
+      }
+    }
+
+    const t = refreshSec
+      ? setInterval(() => {
+          const today = todayYangon()
+          const nextDate = resolveDateOnResume({
+            date: dateRef.current,
+            today,
+            followingToday: followingTodayRef.current,
+          })
+          if (nextDate !== dateRef.current) {
+            if (document.visibilityState === 'visible') setDate(nextDate)
+            return
+          }
+          if (
+            shouldPollDashboard({
+              date: dateRef.current,
+              today,
+              visibilityState: document.visibilityState,
+            })
+          ) {
+            void loadRef.current(dateRef.current)
+          }
+        }, refreshSec * 1000)
+      : null
+
+    document.addEventListener('visibilitychange', syncOnResume)
+    window.addEventListener('focus', syncOnResume)
+    return () => {
+      if (t) clearInterval(t)
+      document.removeEventListener('visibilitychange', syncOnResume)
+      window.removeEventListener('focus', syncOnResume)
+    }
   }, [refreshSec])
 
-  const figs = {
-    trips: entries.length,
-    out: entries.reduce((s, e) => s + e.delivered_qty, 0),
-    in: entries.reduce((s, e) => s + e.returned_qty, 0),
-    sales: entries.reduce((s, e) => s + Number(e.amount), 0),
-    entryCash: entries.reduce((s, e) => s + Number(e.amount_collected), 0),
-    payments: payments.reduce((s, p) => s + Number(p.amount), 0),
-  }
-  const netCash = figs.entryCash + figs.payments
+  const figs = summarizeDayTotals(entries, payments)
+  const netCash = figs.netCash
   const netCashAfterExpenses = netCash - expenseTotal
 
-  const empRows: EmpSummary[] = (() => {
-    const m = new Map<string, EmpSummary>()
-    const blank = (id: string): EmpSummary => ({
-      id,
-      name: id === 'unknown' ? '—' : (names.get(id) ?? 'အခြား ဝန်ထမ်း'),
-      trips: 0,
-      out: 0,
-      in: 0,
-      cash: 0,
-      debt: 0,
-      payments: 0,
-    })
-    for (const e of entries) {
-      const id = e.created_by ?? 'unknown'
-      const r = m.get(id) ?? blank(id)
-      r.trips += 1
-      r.out += e.delivered_qty
-      r.in += e.returned_qty
-      r.cash += Number(e.amount_collected)
-      r.debt += Number(e.amount) - Number(e.amount_collected)
-      m.set(id, r)
-    }
-    for (const p of payments) {
-      const id = p.created_by ?? 'unknown'
-      const r = m.get(id) ?? blank(id)
-      r.payments += Number(p.amount)
-      m.set(id, r)
-    }
-    return [...m.values()].sort((a, b) => a.name.localeCompare(b.name))
-  })()
+  const empRows = buildEmployeeSummaries({
+    entries,
+    payments,
+    names,
+    roles: rolesById,
+    handovers,
+    includeHandover: isOM,
+  })
 
   const dateInputCls =
     'min-h-[44px] rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm shadow-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/40 dark:border-neutral-700 dark:bg-neutral-900'
+
+  const initialLoadFailed = !loading && !hasLoaded && msg !== null
 
   return (
     <>
       <Card>
         <CardTitle
           action={
-            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={dateInputCls} />
+            <input
+              type="date"
+              value={date}
+              max={todayYangon()}
+              onChange={(e) => {
+                const next = e.target.value
+                setDate(next)
+                setFollowingToday(next === todayYangon())
+              }}
+              className={dateInputCls}
+            />
           }
         >
           နေ့စဉ် မြင်ကွင်း
         </CardTitle>
-        {msg && <p className="mt-2 text-sm text-red-600">{msg}</p>}
         {loading ? (
           <LoadingState />
+        ) : initialLoadFailed ? (
+          <div
+            className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50/70 px-3.5 py-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300"
+            role="alert"
+          >
+            <span>{msg}</span>
+            <SecondaryButton
+              size="sm"
+              onClick={() => {
+                setLoading(true)
+                setMsg(null)
+                void load(date)
+              }}
+            >
+              ပြန်စမ်းပါ
+            </SecondaryButton>
+          </div>
         ) : (
           <>
+            {msg && (
+              <div
+                className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50/70 px-3 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300"
+                role="alert"
+              >
+                <span>{msg}</span>
+                <SecondaryButton size="sm" onClick={() => void load(date)}>
+                  ပြန်စမ်းပါ
+                </SecondaryButton>
+              </div>
+            )}
             <div className="mt-3 grid grid-cols-2 gap-2.5 md:grid-cols-3 lg:grid-cols-4">
               <StatCard
                 label="ပို့ဆောင်မှု အရေအတွက်"
@@ -345,20 +500,25 @@ function Dashboard() {
                     <AnimCount value={figs.trips} /> ခု
                   </>
                 }
+                sub={
+                  figs.bottleOnlyTrips > 0
+                    ? `ဗူးခွံသီးသန့် ${figs.bottleOnlyTrips.toLocaleString('en-US')} ခရီး`
+                    : undefined
+                }
               />
               <StatCard
-                label="ပို့ဘူး စုစုပေါင်း"
+                label="ပို့ဗူး စုစုပေါင်း"
                 value={
                   <>
-                    <AnimCount value={figs.out} /> ဘူး
+                    <AnimCount value={figs.out} /> ဗူး
                   </>
                 }
               />
               <StatCard
-                label="ဘူးခွံပြန် စုစုပေါင်း"
+                label="ဗူးခွံပြန် စုစုပေါင်း"
                 value={
                   <>
-                    <AnimCount value={figs.in} /> ဘူး
+                    <AnimCount value={figs.in} /> ဗူး
                   </>
                 }
               />
@@ -399,89 +559,158 @@ function Dashboard() {
         )}
       </Card>
 
-      {staffView && !loading && (
+      {staffView && !loading && hasLoaded && (
         <Card>
-          <CardTitle>ဝန်ထမ်းအလိုက် အကျဉ်းချုပ်</CardTitle>
+          <CardTitle
+            action={
+              isOM ? (
+                <Link
+                  to="/handover"
+                  className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-300"
+                >
+                  ငွေလွှဲအပ် →
+                </Link>
+              ) : undefined
+            }
+          >
+            ဝန်ထမ်းအလိုက် အကျဉ်းချုပ်
+          </CardTitle>
           {empRows.length === 0 ? (
             <p className="mt-3 text-sm text-stone-500 dark:text-neutral-400">
               ဤရက်တွင် မှတ်တမ်း မရှိပါ
             </p>
           ) : (
             <>
-          {/* Phone: one card per employee — stat grid in the Agent
-              Detail StatCard arrangement (small label above, large value
-              below) so a label never shares a line with its value: the
-              old label-left/value-right rows wrapped Burmese labels
-              mid-word and dropped units onto their own lines. */}
-          <div className="mt-3 space-y-2.5 md:hidden">
-            {empRows.map((r) => (
-              <div
-                key={r.id}
-                className="rounded-xl border border-stone-200/80 p-3 dark:border-neutral-800"
-              >
-                <div className="font-semibold">{r.name}</div>
-                <dl className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-3">
-                  <div>
-                    <dt className="text-xs font-medium text-stone-500 dark:text-neutral-400">ပို့အရေအတွက်</dt>
-                    <dd className="mt-0.5 text-lg font-semibold tabular-nums">{r.trips}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs font-medium text-stone-500 dark:text-neutral-400">ပို့</dt>
-                    <dd className="mt-0.5 text-lg font-semibold tabular-nums">{r.out}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs font-medium text-stone-500 dark:text-neutral-400">ပြန်</dt>
-                    <dd className="mt-0.5 text-lg font-semibold tabular-nums">{r.in}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs font-medium text-stone-500 dark:text-neutral-400">လက်ခံငွေ</dt>
-                    <dd className="mt-0.5 text-lg font-semibold tabular-nums">{formatMMK(r.cash)}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs font-medium text-stone-500 dark:text-neutral-400">ကျန်ကြွေး</dt>
-                    <dd className={`mt-0.5 text-lg font-semibold tabular-nums ${r.debt > 0 ? 'text-red-600 dark:text-red-400' : ''}`}>
-                      {formatMMK(r.debt)}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs font-medium text-stone-500 dark:text-neutral-400">ကောက်ခံငွေ</dt>
-                    <dd className="mt-0.5 text-lg font-semibold tabular-nums">{formatMMK(r.payments)}</dd>
-                  </div>
-                </dl>
-              </div>
-            ))}
-          </div>
-          {/* Tablet / desktop: table. */}
-          <div className="mt-3 hidden overflow-x-auto md:block">
-            <table className="w-full min-w-[560px] text-sm">
-              <thead>
-                <tr className="border-b border-stone-200 text-left text-stone-500 dark:border-neutral-800 dark:text-neutral-400">
-                  <th className="py-2 pr-2 font-medium">ဝန်ထမ်း</th>
-                  <th className="py-2 pr-2 text-right font-medium">ပို့အရေအတွက်</th>
-                  <th className="py-2 pr-2 text-right font-medium">ပို့</th>
-                  <th className="py-2 pr-2 text-right font-medium">ပြန်</th>
-                  <th className="py-2 pr-2 text-right font-medium">လက်ခံငွေ</th>
-                  <th className="py-2 pr-2 text-right font-medium">ကျန်ကြွေး</th>
-                  <th className="py-2 text-right font-medium">ကောက်ခံငွေ</th>
-                </tr>
-              </thead>
-              <tbody>
+              {/* Phone: one card per employee — stat grid in the Agent
+                  Detail StatCard arrangement (small label above, large value
+                  below) so a label never shares a line with its value. */}
+              <div className="mt-3 space-y-2.5 md:hidden">
                 {empRows.map((r) => (
-                  <tr key={r.id} className="border-b border-stone-100 last:border-0 dark:border-neutral-800/70">
-                    <td className="py-2 pr-2 font-medium">{r.name}</td>
-                    <td className="py-2 pr-2 text-right tabular-nums">{r.trips}</td>
-                    <td className="py-2 pr-2 text-right tabular-nums">{r.out}</td>
-                    <td className="py-2 pr-2 text-right tabular-nums">{r.in}</td>
-                    <td className="py-2 pr-2 text-right tabular-nums">{formatMMK(r.cash)}</td>
-                    <td className={`py-2 pr-2 text-right tabular-nums ${r.debt > 0 ? 'font-medium text-red-600 dark:text-red-400' : ''}`}>
-                      {formatMMK(r.debt)}
-                    </td>
-                    <td className="py-2 text-right tabular-nums">{formatMMK(r.payments)}</td>
-                  </tr>
+                  <div
+                    key={r.id}
+                    className="rounded-xl border border-stone-200/80 p-3 dark:border-neutral-800"
+                  >
+                    {isOM ? (
+                      <Link
+                        to="/handover"
+                        className="flex min-h-[36px] flex-wrap items-center justify-between gap-2 rounded-lg transition active:opacity-75"
+                      >
+                        <span className="font-semibold text-brand-800 dark:text-brand-200">
+                          {r.name}
+                        </span>
+                        <span className="flex items-center gap-1.5">
+                          <HandoverBadge status={r.handover} />
+                          <span className="text-xs text-stone-400 dark:text-neutral-500">→</span>
+                        </span>
+                      </Link>
+                    ) : (
+                      <div className="font-semibold">{r.name}</div>
+                    )}
+                    <dl className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-3">
+                      <div>
+                        <dt className="text-xs font-medium text-stone-500 dark:text-neutral-400">ပို့အရေအတွက်</dt>
+                        <dd className="mt-0.5 text-lg font-semibold tabular-nums">
+                          {r.trips}
+                          {r.bottleOnlyTrips > 0 && (
+                            <span className="block text-xs font-normal text-stone-500 dark:text-neutral-400">
+                              ဗူးခွံသီးသန့် {r.bottleOnlyTrips.toLocaleString('en-US')} ခရီး
+                            </span>
+                          )}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs font-medium text-stone-500 dark:text-neutral-400">ပို့</dt>
+                        <dd className="mt-0.5 text-lg font-semibold tabular-nums">{r.out}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs font-medium text-stone-500 dark:text-neutral-400">ပြန်</dt>
+                        <dd className="mt-0.5 text-lg font-semibold tabular-nums">{r.in}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs font-medium text-stone-500 dark:text-neutral-400">ဒီနေ့ ကြွေးကျန်</dt>
+                        <dd className={`mt-0.5 text-lg font-semibold tabular-nums ${r.debt > 0 ? 'text-red-600 dark:text-red-400' : ''}`}>
+                          {formatMMK(r.debt)}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs font-medium text-stone-500 dark:text-neutral-400">လက်ခံငွေ</dt>
+                        <dd className="mt-0.5 text-lg font-semibold tabular-nums">{formatMMK(r.cash)}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs font-medium text-stone-500 dark:text-neutral-400">ကောက်ခံငွေ</dt>
+                        <dd className="mt-0.5 text-lg font-semibold tabular-nums">{formatMMK(r.payments)}</dd>
+                      </div>
+                      <div className="col-span-2 border-t border-stone-100 pt-2 dark:border-neutral-800/80">
+                        <dt className="text-xs font-medium text-stone-500 dark:text-neutral-400">လက်ခံငွေ စုစုပေါင်း</dt>
+                        <dd className="mt-0.5 text-lg font-bold tabular-nums text-brand-700 dark:text-brand-300">
+                          {formatMMK(r.totalCash)}
+                        </dd>
+                      </div>
+                    </dl>
+                  </div>
                 ))}
-              </tbody>
-            </table>
-          </div>
+              </div>
+              {/* Tablet / desktop: table. */}
+              <div className="mt-3 hidden overflow-x-auto md:block">
+                <table className="w-full min-w-[680px] text-sm">
+                  <thead>
+                    <tr className="border-b border-stone-200 text-left text-stone-500 dark:border-neutral-800 dark:text-neutral-400">
+                      <th className="py-2 pr-2 font-medium">ဝန်ထမ်း</th>
+                      <th className="py-2 pr-2 text-right font-medium">ပို့အရေအတွက်</th>
+                      <th className="py-2 pr-2 text-right font-medium">ပို့</th>
+                      <th className="py-2 pr-2 text-right font-medium">ပြန်</th>
+                      <th className="py-2 pr-2 text-right font-medium">လက်ခံငွေ</th>
+                      <th className="py-2 pr-2 text-right font-medium">ဒီနေ့ ကြွေးကျန်</th>
+                      <th className="py-2 pr-2 text-right font-medium">ကောက်ခံငွေ</th>
+                      <th className="py-2 pr-2 text-right font-medium">လက်ခံငွေ စုစုပေါင်း</th>
+                      {isOM && <th className="py-2 text-right font-medium">ငွေလွှဲအပ်</th>}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {empRows.map((r) => (
+                      <tr key={r.id} className="border-b border-stone-100 last:border-0 dark:border-neutral-800/70">
+                        <td className="py-2 pr-2 font-medium">
+                          {isOM ? (
+                            <Link
+                              to="/handover"
+                              className="text-brand-800 hover:underline dark:text-brand-200"
+                            >
+                              {r.name}
+                            </Link>
+                          ) : (
+                            r.name
+                          )}
+                        </td>
+                        <td className="py-2 pr-2 text-right tabular-nums">
+                          {r.trips}
+                          {r.bottleOnlyTrips > 0 && (
+                            <span className="block text-[11px] text-stone-500 dark:text-neutral-400">
+                              ဗူးခွံသီးသန့် {r.bottleOnlyTrips}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2 pr-2 text-right tabular-nums">{r.out}</td>
+                        <td className="py-2 pr-2 text-right tabular-nums">{r.in}</td>
+                        <td className="py-2 pr-2 text-right tabular-nums">{formatMMK(r.cash)}</td>
+                        <td className={`py-2 pr-2 text-right tabular-nums ${r.debt > 0 ? 'font-medium text-red-600 dark:text-red-400' : ''}`}>
+                          {formatMMK(r.debt)}
+                        </td>
+                        <td className="py-2 pr-2 text-right tabular-nums">{formatMMK(r.payments)}</td>
+                        <td className="py-2 pr-2 text-right font-semibold tabular-nums text-brand-700 dark:text-brand-300">
+                          {formatMMK(r.totalCash)}
+                        </td>
+                        {isOM && (
+                          <td className="py-2 text-right">
+                            <Link to="/handover">
+                              <HandoverBadge status={r.handover} />
+                            </Link>
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </>
           )}
         </Card>
@@ -739,8 +968,8 @@ function AgentHome() {
           <LoadingState />
         ) : (
           <div className="mt-3 grid grid-cols-2 gap-2.5">
-            <StatCard label="ယနေ့ ပို့ဘူး" value={`${figs.todayOut.toLocaleString('en-US')} ဗူး`} />
-            <StatCard label="ယနေ့ ဘူးခွံပြန်" value={`${figs.todayIn.toLocaleString('en-US')} ဗူး`} />
+            <StatCard label="ယနေ့ ပို့ဗူး" value={`${figs.todayOut.toLocaleString('en-US')} ဗူး`} />
+            <StatCard label="ယနေ့ ဗူးခွံပြန်" value={`${figs.todayIn.toLocaleString('en-US')} ဗူး`} />
             <StatCard label="ယနေ့ ကျသင့်ငွေ" value={formatMMK(figs.todaySales)} />
           </div>
         )}
@@ -757,7 +986,7 @@ function AgentHome() {
               value={formatMMK(Math.abs(figs.outstanding))}
               tone="brand"
             />
-            <StatCard label="ကိုင်ထားဘူး" value={`${figs.held.toLocaleString('en-US')} ဗူး`} />
+            <StatCard label="ကိုင်ထားဗူး" value={`${figs.held.toLocaleString('en-US')} ဗူး`} />
             <StatCard
               label="အပေါင် စုစုပေါင်း"
               value={formatMMK(figs.depTotal)}
@@ -765,7 +994,7 @@ function AgentHome() {
             />
             {agent && agent.deposit_per_bottle > 0 && (
               <StatCard
-                label="ထပ်ယူနိုင်သောဘူး"
+                label="ထပ်ယူနိုင်သောဗူး"
                 value={`${Math.max(0, figs.depBottles - figs.held).toLocaleString('en-US')} ဗူး`}
               />
             )}
@@ -886,65 +1115,114 @@ function AgentHome() {
 function BottleStockSummaryCard() {
   const [summary, setSummary] = useState<BottleStockSummary | null>(null)
   const [loaded, setLoaded] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
 
-  useEffect(() => {
-    let alive = true
-    supabase.rpc('bottle_stock_summary').then(({ data, error }) => {
-      if (!alive) return
-      if (!error && Array.isArray(data) && data[0]) {
-        setSummary(data[0] as BottleStockSummary)
-      } else if (!error && data && !Array.isArray(data)) {
-        setSummary(data as BottleStockSummary)
-      }
+  const load = useCallback(async () => {
+    const { data, error } = await supabase.rpc('bottle_stock_summary')
+    if (error) {
+      setLoadError(friendlyError(error))
       setLoaded(true)
-    })
-    return () => {
-      alive = false
+      return
     }
+    const row = Array.isArray(data)
+      ? (data[0] as BottleStockSummary | undefined)
+      : (data as BottleStockSummary | null)
+    if (row) {
+      setSummary(row)
+      setLoadError(null)
+    } else {
+      setLoadError('ဗူးလက်ကျန်စာရင်း ဖတ်လို့မရပါ')
+    }
+    setLoaded(true)
   }, [])
 
-  if (!loaded || !summary) return null
+  useEffect(() => {
+    void load()
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void load()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [load])
+
+  if (!loaded) return null
+
+  if (!summary) {
+    return (
+      <div
+        className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-red-200 bg-red-50/70 px-4 py-3 text-sm text-red-700 shadow-card dark:border-red-900 dark:bg-red-950/30 dark:text-red-300"
+        role="alert"
+      >
+        <span className="flex items-center gap-2">
+          <NavIcon to="/inventory" className="h-4 w-4 shrink-0" />
+          <span>ဗူးလက်ကျန်စာရင်း ဖတ်လို့မရပါ — {loadError ?? 'ပြန်စမ်းပါ'}</span>
+        </span>
+        <SecondaryButton size="sm" onClick={() => void load()}>
+          ပြန်စမ်းပါ
+        </SecondaryButton>
+      </div>
+    )
+  }
 
   const needsAttention = !summary.initialized || summary.counts_stale || summary.open_discrepancy
 
   return (
-    <Link
-      to="/inventory"
-      className="block rounded-2xl border border-stone-200/90 bg-white px-4 py-3.5 shadow-card transition hover:border-brand-400 active:scale-[0.99] dark:border-neutral-800 dark:bg-neutral-900 dark:hover:border-brand-700"
-    >
-      <div className="flex items-center justify-between gap-2">
-        <span className="flex items-center gap-2 text-sm font-semibold">
-          <NavIcon to="/inventory" className="h-4 w-4 shrink-0 text-brand-700 dark:text-brand-300" />
-          <span>ဗူးလက်ကျန်စာရင်း</span>
-          {needsAttention && (
-            <span
-              className="inline-block h-2.5 w-2.5 rounded-full bg-amber-500"
-              aria-label="သတိပြုရန် ရှိသည်"
-            />
-          )}
-        </span>
-        <span className="text-xs font-medium text-brand-700 dark:text-brand-300">ကြည့်ရန် →</span>
-      </div>
-      {summary.initialized ? (
-        <p className="mt-1.5 text-sm tabular-nums text-stone-700 dark:text-neutral-200">
-          ဗူးစုစုပေါင်း{' '}
-          <strong className="font-bold">{summary.fleet_total.toLocaleString('en-US')}</strong> ·{' '}
-          ကိုယ်စားလှယ်{' '}
-          <strong className="font-bold">{summary.with_agents.toLocaleString('en-US')}</strong> ·{' '}
-          စက်ရုံ{' '}
-          <strong className="font-bold">{summary.at_factory.toLocaleString('en-US')}</strong>
-        </p>
-      ) : (
-        <p className="mt-1.5 text-sm text-amber-700 dark:text-amber-300">
-          ဗူးစတော့ စတင်သတ်မှတ်ရန် ကျန်နေပါတယ်
-        </p>
+    <div className="space-y-1.5">
+      <Link
+        to="/inventory"
+        className="block rounded-2xl border border-stone-200/90 bg-white px-4 py-3.5 shadow-card transition hover:border-brand-400 active:scale-[0.99] dark:border-neutral-800 dark:bg-neutral-900 dark:hover:border-brand-700"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span className="flex items-center gap-2 text-sm font-semibold">
+            <NavIcon to="/inventory" className="h-4 w-4 shrink-0 text-brand-700 dark:text-brand-300" />
+            <span>ဗူးလက်ကျန်စာရင်း</span>
+            {needsAttention && (
+              <span
+                className="inline-block h-2.5 w-2.5 rounded-full bg-amber-500"
+                aria-label="သတိပြုရန် ရှိသည်"
+              />
+            )}
+          </span>
+          <span className="text-xs font-medium text-brand-700 dark:text-brand-300">ကြည့်ရန် →</span>
+        </div>
+        {summary.initialized ? (
+          <p className="mt-1.5 text-sm tabular-nums text-stone-700 dark:text-neutral-200">
+            ဗူးစုစုပေါင်း{' '}
+            <strong className="font-bold">{summary.fleet_total.toLocaleString('en-US')}</strong> ·{' '}
+            ကိုယ်စားလှယ်{' '}
+            <strong className="font-bold">{summary.with_agents.toLocaleString('en-US')}</strong> ·{' '}
+            စက်ရုံ{' '}
+            <strong className="font-bold">{summary.at_factory.toLocaleString('en-US')}</strong>
+          </p>
+        ) : (
+          <p className="mt-1.5 text-sm text-amber-700 dark:text-amber-300">
+            ဗူးစတော့ စတင်သတ်မှတ်ရန် ကျန်နေပါတယ်
+          </p>
+        )}
+      </Link>
+      {loadError && (
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50/70 px-3 py-1.5 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300"
+          role="alert"
+        >
+          <span>ဗူးလက်ကျန်စာရင်း အသစ်မတင်နိုင်ပါ — {loadError}</span>
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="font-semibold underline underline-offset-2"
+          >
+            ပြန်စမ်းပါ
+          </button>
+        </div>
       )}
-    </Link>
+    </div>
   )
 }
 
 export default function HomePage() {
-  const { profile, isOM } = useAuth()
+  const { profile, isPrimaryOwner, isOM } = useAuth()
   const role = profile?.role
 
   return (
@@ -969,7 +1247,7 @@ export default function HomePage() {
         <section className="space-y-3">
           <h2 className="px-0.5 text-base font-bold">စီမံခန့်ခွဲမှု</h2>
           <div className="grid items-start gap-4 lg:grid-cols-3">
-            {role === 'owner' && <BackupCard />}
+            {isPrimaryOwner && <BackupCard />}
             <MonthLockCard collapsible />
           </div>
         </section>

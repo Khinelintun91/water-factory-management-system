@@ -36,16 +36,22 @@ export default function MonthLockCard({
   const [unlockReason, setUnlockReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
 
   const today = todayYangon()
   const currentYm = today.slice(0, 7)
   const lockEval = evaluateMonthLockWarning(month, today)
 
   const load = useCallback(async () => {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('month_locks')
       .select('month')
       .order('month', { ascending: false })
+    if (error) {
+      setLoadError(friendlyError(error))
+      return
+    }
+    setLoadError(null)
     setLocks(((data ?? []) as { month: string }[]).map((r) => r.month))
   }, [])
 
@@ -224,6 +230,15 @@ export default function MonthLockCard({
         <p className="mt-2 text-sm text-red-600" role="alert">
           {msg}
         </p>
+      )}
+
+      {loadError && (
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50/70 px-3 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300" role="alert">
+          <span>ပိတ်ထားသော လစာရင်း ဖတ်လို့မရပါ — {loadError}</span>
+          <SecondaryButton size="sm" onClick={() => void load()}>
+            ပြန်စမ်းပါ
+          </SecondaryButton>
+        </div>
       )}
 
       {locks.length > 0 &&
