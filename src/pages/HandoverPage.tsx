@@ -269,6 +269,7 @@ export default function HandoverPage() {
         <input
           type="date"
           value={date}
+          max={todayYangon()}
           onChange={(e) => setDate(e.target.value)}
           className={inputCls}
         />

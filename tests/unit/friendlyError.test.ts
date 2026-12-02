@@ -210,6 +210,63 @@ describe('friendlyError', () => {
     ).toBe('ဒီ ကိုယ်စားလှယ်ကို ခဏရပ်ထားပါတယ် — စာရင်း သွင်း၍ မရပါ')
   })
 
+  it('translates Pre-Pilot Hardening Pack 2 error codes (migration 0059)', () => {
+    expect(friendlyError({ message: 'pin_must_be_8_to_12_digits' })).toBe(
+      'PIN က 8 လုံးကနေ 12 လုံး အတွင်း ဖြစ်ရပါမယ်',
+    )
+    expect(friendlyError({ message: 'future_date_not_allowed: expense_date cannot be in the future' })).toBe(
+      'အနာဂတ် ရက်စွဲဖြင့် မှတ်တမ်း ထည့်သွင်း၍ မရပါ',
+    )
+    expect(friendlyError({ message: 'future_month_not_allowed: cannot lock a future month' })).toBe(
+      'အနာဂတ် လအတွက် လုပ်ဆောင်၍ မရပါ',
+    )
+    expect(friendlyError({ message: 'invalid_month: month must be first day of month' })).toBe(
+      'လ ရွေးချယ်မှု မမှန်ပါ',
+    )
+    expect(friendlyError({ message: 'unlock_reason_required: reason must be at least 2 characters' })).toBe(
+      'ပြန်ဖွင့်ရသည့် အကြောင်းရင်း (အနည်းဆုံး ၂ လုံး) ရေးပါ',
+    )
+    expect(friendlyError({ message: 'month_not_locked: 2026-10 is not locked' })).toBe(
+      'ဒီလကို ပိတ်မထားပါ',
+    )
+    expect(friendlyError({ message: 'writeoff_note_required: note must be at least 2 characters' })).toBe(
+      'ကြွေးပယ်ဖျက် အကြောင်းရင်း (အနည်းဆုံး ၂ လုံး) ရေးပါ',
+    )
+    expect(friendlyError({ message: 'self_payroll_forbidden: cannot edit or pay own payroll' })).toBe(
+      'ကိုယ်တိုင်၏ လစာ/အပိုဆု/ကြိုတင်ငွေကို ပြင်ဆင်၍ မရပါ',
+    )
+    expect(friendlyError({ message: 'invalid_payroll_target: owner/co_owner/agent are not payroll targets' })).toBe(
+      'ဒီအကောင့်သည် လစာပေးမည့် ဝန်ထမ်း မဟုတ်ပါ',
+    )
+    expect(friendlyError({ message: 'current_pin_required: current PIN is required to change own PIN' })).toBe(
+      'လက်ရှိ PIN ထည့်ပါ',
+    )
+    expect(friendlyError({ message: 'current_pin_incorrect: current PIN does not match' })).toBe(
+      'လက်ရှိ PIN မှားယွင်းနေပါသည်',
+    )
+    expect(friendlyError({ message: 'created_by_immutable: created_by cannot be changed' })).toBe(
+      'မှတ်တမ်း ထည့်သွင်းသူကို ပြောင်းလဲ၍ မရပါ',
+    )
+    for (const code of [
+      'expense_date_immutable',
+      'deposit_date_immutable',
+      'writeoff_date_immutable',
+      'advance_date_immutable',
+      'handover_date_immutable',
+      'move_date_immutable',
+      'month_immutable',
+    ]) {
+      expect(friendlyError({ message: `${code}: cannot change date/month` }), code).toBe(
+        'မှတ်တမ်း ပြင်ဆင်ရာတွင် ရက်စွဲ/လ ကို ပြောင်းလဲ၍ မရပါ',
+      )
+    }
+    for (const code of ['agent_id_immutable', 'user_id_immutable', 'employee_id_immutable']) {
+      expect(friendlyError({ message: `${code}: cannot change subject` }), code).toBe(
+        'မှတ်တမ်း ပြင်ဆင်ရာတွင် သက်ဆိုင်သူကို ပြောင်းလဲ၍ မရပါ',
+      )
+    }
+  })
+
   it('passes through a message that is already Burmese', () => {
     expect(friendlyError({ message: 'တစ်ခုခု မှားနေပါတယ်' })).toBe('တစ်ခုခု မှားနေပါတယ်')
   })

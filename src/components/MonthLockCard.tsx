@@ -1,0 +1,264 @@
+import { useCallback, useEffect, useState } from 'react'
+import { useAuth } from '../context/AuthContext'
+import { supabase } from '../lib/supabase'
+import { friendlyError } from '../lib/friendlyError'
+import { todayYangon } from '../lib/types'
+import { evaluateMonthLockWarning } from '../lib/pack2Guards'
+import {
+  Card,
+  CardTitle,
+  DangerButton,
+  PrimaryButton,
+  SecondaryButton,
+  inputCls,
+} from './ui'
+
+/**
+ * Shared Month Lock panel used by BOTH HomePage and ReportsPage (OA-7B + OA-11):
+ *  - Lock: two-step inline confirmation showing target YYYY-MM, blocking future
+ *    months, with an extra red warning when locking the CURRENT Yangon month.
+ *  - Unlock (primary owner only): inline mandatory-reason panel calling the
+ *    `unlock_month(p_month, p_reason)` RPC (no window.confirm, no direct DELETE).
+ */
+export default function MonthLockCard({
+  collapsible = false,
+  className = '',
+}: {
+  collapsible?: boolean
+  className?: string
+}) {
+  const { profile, isPrimaryOwner } = useAuth()
+  const [locks, setLocks] = useState<string[]>([])
+  const [showLocks, setShowLocks] = useState(!collapsible)
+  const [month, setMonth] = useState('')
+  const [confirmLock, setConfirmLock] = useState(false)
+  const [unlockMonth, setUnlockMonth] = useState<string | null>(null)
+  const [unlockReason, setUnlockReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<string | null>(null)
+
+  const today = todayYangon()
+  const currentYm = today.slice(0, 7)
+  const lockEval = evaluateMonthLockWarning(month, today)
+
+  const load = useCallback(async () => {
+    const { data } = await supabase
+      .from('month_locks')
+      .select('month')
+      .order('month', { ascending: false })
+    setLocks(((data ?? []) as { month: string }[]).map((r) => r.month))
+  }, [])
+
+  useEffect(() => {
+    load()
+  }, [load])
+
+  // Reset pending lock confirmation whenever the selected month changes.
+  useEffect(() => {
+    setConfirmLock(false)
+  }, [month])
+
+  function startLockConfirm() {
+    setMsg(null)
+    if (!lockEval.isValid) {
+      setMsg('လ ရွေးပါ')
+      return
+    }
+    if (lockEval.isFuture) {
+      setMsg('အနာဂတ် လကို ပိတ်၍ မရပါ')
+      return
+    }
+    setConfirmLock(true)
+  }
+
+  async function doLock() {
+    if (busy || !lockEval.isValid || lockEval.isFuture) return
+    setBusy(true)
+    setMsg(null)
+    const { error } = await supabase
+      .from('month_locks')
+      .insert({ month: `${month}-01`, locked_by: profile?.id ?? null })
+    setBusy(false)
+    setConfirmLock(false)
+    if (error) {
+      setMsg(friendlyError(error))
+      return
+    }
+    setMonth('')
+    await load()
+  }
+
+  async function doUnlock(m: string) {
+    if (busy) return
+    const trimmed = unlockReason.trim()
+    if (trimmed.length < 2) {
+      setMsg('ပြန်ဖွင့်ရသည့် အကြောင်းရင်း (အနည်းဆုံး ၂ လုံး) ရေးပါ')
+      return
+    }
+    setBusy(true)
+    setMsg(null)
+    const { error } = await supabase.rpc('unlock_month', {
+      p_month: m,
+      p_reason: trimmed,
+    })
+    setBusy(false)
+    if (error) {
+      setMsg(friendlyError(error))
+      return
+    }
+    setUnlockMonth(null)
+    setUnlockReason('')
+    await load()
+  }
+
+  const lockList = (
+    <ul className={`space-y-2 text-sm ${collapsible ? 'pt-2.5' : 'mt-3'}`}>
+      {locks.map((m) => {
+        const ym = m.slice(0, 7)
+        const unlocking = unlockMonth === m
+        return (
+          <li key={m} className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span>🔒 {ym}</span>
+              {isPrimaryOwner && !unlocking && (
+                <SecondaryButton
+                  size="sm"
+                  onClick={() => {
+                    setMsg(null)
+                    setUnlockMonth(m)
+                    setUnlockReason('')
+                  }}
+                >
+                  ပြန်ဖွင့်ရန်
+                </SecondaryButton>
+              )}
+            </div>
+            {isPrimaryOwner && unlocking && (
+              <div className="space-y-2 rounded-xl border border-amber-300 bg-amber-50/70 p-3 dark:border-amber-800 dark:bg-amber-950/30">
+                <p className="text-xs font-medium text-amber-900 dark:text-amber-200">
+                  {ym} လကို ပြန်ဖွင့်ရန် အကြောင်းရင်း ရေးပါ (အခြား ပိုင်ရှင်/မန်နေဂျာများထံ
+                  အသိပေးချက် ပို့ပါမည်)။
+                </p>
+                <input
+                  value={unlockReason}
+                  onChange={(e) => setUnlockReason(e.target.value)}
+                  placeholder="ပြန်ဖွင့်ရသည့် အကြောင်းရင်း (အနည်းဆုံး ၂ လုံး)"
+                  className={inputCls}
+                />
+                <div className="flex gap-2">
+                  <DangerButton
+                    size="sm"
+                    onClick={() => void doUnlock(m)}
+                    disabled={busy}
+                    className="flex-1"
+                  >
+                    {busy ? 'ဖွင့်နေပါတယ်…' : 'သေချာပါတယ်, ပြန်ဖွင့်မည်'}
+                  </DangerButton>
+                  <SecondaryButton
+                    size="sm"
+                    onClick={() => {
+                      setUnlockMonth(null)
+                      setUnlockReason('')
+                      setMsg(null)
+                    }}
+                    disabled={busy}
+                    className="flex-1"
+                  >
+                    မဖွင့်တော့ပါ
+                  </SecondaryButton>
+                </div>
+              </div>
+            )}
+          </li>
+        )
+      })}
+    </ul>
+  )
+
+  return (
+    <Card className={className}>
+      <CardTitle>လ ပိတ်ခြင်း (Month Lock)</CardTitle>
+      <p className="mt-1 text-sm opacity-80">
+        ပိတ်ထားသော လအတွင်း မည်သည့် မှတ်တမ်းကိုမှ ပြင်/ဖျက်/ထည့် လုပ်၍ မရပါ (ပိုင်ရှင် အပါအဝင်)။
+      </p>
+      <div className="mt-3 flex gap-2">
+        <input
+          type="month"
+          value={month}
+          max={currentYm}
+          onChange={(e) => setMonth(e.target.value)}
+          className={`${inputCls} min-w-0 flex-1`}
+        />
+        {!confirmLock && (
+          <PrimaryButton onClick={startLockConfirm} disabled={busy} className="shrink-0">
+            ပိတ်ရန်
+          </PrimaryButton>
+        )}
+      </div>
+
+      {confirmLock && lockEval.isValid && (
+        <div className="mt-3 space-y-2 rounded-xl border border-brand-600 p-3 dark:border-brand-800">
+          <p className="text-sm font-semibold">{month} လကို ပိတ်မှာ သေချာပါသလား?</p>
+          {lockEval.isCurrentMonth && (
+            <p className="rounded-lg border border-red-300 bg-red-50 px-2.5 py-2 text-xs font-semibold text-red-700 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300">
+              ⚠️ လက်ရှိလ ({month}) ကို ပိတ်လိုက်ရင် ယနေ့ မှတ်တမ်းအသစ်များ ထည့်သွင်း၍ မရတော့ပါ။
+            </p>
+          )}
+          <div className="flex gap-2">
+            <PrimaryButton size="sm" onClick={() => void doLock()} disabled={busy} className="flex-1">
+              {busy ? 'ပိတ်နေပါတယ်…' : 'သေချာပါတယ်, ပိတ်မည်'}
+            </PrimaryButton>
+            <SecondaryButton
+              size="sm"
+              onClick={() => setConfirmLock(false)}
+              disabled={busy}
+              className="flex-1"
+            >
+              မပိတ်တော့ပါ
+            </SecondaryButton>
+          </div>
+        </div>
+      )}
+
+      {msg && (
+        <p className="mt-2 text-sm text-red-600" role="alert">
+          {msg}
+        </p>
+      )}
+
+      {locks.length > 0 &&
+        (collapsible ? (
+          <>
+            <button
+              type="button"
+              onClick={() => setShowLocks((v) => !v)}
+              aria-expanded={showLocks}
+              className="mt-3 flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl bg-stone-50 px-3 py-2 text-left text-sm font-medium transition active:scale-[0.99] dark:bg-neutral-800/70"
+            >
+              <span>🔒 ပိတ်ထားသော လ: {locks.length} လ</span>
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className={`h-5 w-5 shrink-0 opacity-70 transition-transform ${showLocks ? 'rotate-180' : ''}`}
+                aria-hidden="true"
+              >
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </button>
+            <div
+              aria-hidden={!showLocks}
+              className={`grid transition-[grid-template-rows] duration-300 ease-out motion-reduce:transition-none ${showLocks ? '[grid-template-rows:1fr]' : '[grid-template-rows:0fr]'}`}
+            >
+              <div className="min-h-0 overflow-hidden">{lockList}</div>
+            </div>
+          </>
+        ) : (
+          lockList
+        ))}
+    </Card>
+  )
+}

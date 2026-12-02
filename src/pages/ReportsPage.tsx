@@ -5,6 +5,7 @@ import { friendlyError } from '../lib/friendlyError'
 import { fetchAll } from '../lib/fetchAll'
 import { formatMMK, personName, todayYangon, type Agent } from '../lib/types'
 import { formatMoneyInput, parseMoneyDigits, parseMoneyInt } from '../lib/moneyInput'
+import MonthLockCard from '../components/MonthLockCard'
 import {
   Card,
   CardTitle,
@@ -205,83 +206,6 @@ const BRIEF_SEVERITY: Record<
     rowCls: 'border-stone-200 bg-stone-50 dark:border-neutral-800 dark:bg-neutral-800/40',
     badgeCls: 'bg-stone-200 text-stone-700 dark:bg-neutral-800 dark:text-neutral-300',
   },
-}
-
-/**
- * Month close, also exposed here as on the old app's reports page. Same
- * behavior as HomePage's MonthLockCard (reproduced locally — that component
- * is not exported): same month_locks rows and lock/unlock calls.
- */
-function MonthLockSection() {
-  const { profile, isPrimaryOwner } = useAuth()
-  const [locks, setLocks] = useState<string[]>([])
-  const [month, setMonth] = useState('')
-  const [msg, setMsg] = useState<string | null>(null)
-
-  const load = useCallback(async () => {
-    const { data } = await supabase.from('month_locks').select('month').order('month', { ascending: false })
-    setLocks(((data ?? []) as { month: string }[]).map((r) => r.month))
-  }, [])
-
-  useEffect(() => {
-    load()
-  }, [load])
-
-  async function onLock() {
-    if (!month) {
-      setMsg('လ ရွေးပါ')
-      return
-    }
-    setMsg(null)
-    const { error } = await supabase
-      .from('month_locks')
-      .insert({ month: `${month}-01`, locked_by: profile?.id ?? null })
-    if (error) setMsg(friendlyError(error))
-    await load()
-  }
-
-  async function onUnlock(m: string) {
-    if (!confirm(`${m.slice(0, 7)} ကို lock ပြန်ဖွင့်မှာ သေချာပါသလား?`)) return
-    setMsg(null)
-    const { error } = await supabase.from('month_locks').delete().eq('month', m)
-    if (error) setMsg(friendlyError(error))
-    await load()
-  }
-
-  return (
-    <Card className="print:hidden">
-      <CardTitle>လ ပိတ်ခြင်း (Month Lock)</CardTitle>
-      <p className="mt-1 text-sm opacity-80">
-        ပိတ်ထားသော လအတွင်း မည်သည့် မှတ်တမ်ကိုမှ ပြင်/ဖျက်/ထည့် လုပ်၍ မရပါ (ပိုင်ရှင် အပါအဝင်)။
-      </p>
-      <div className="mt-3 flex gap-2">
-        <input
-          type="month"
-          value={month}
-          onChange={(e) => setMonth(e.target.value)}
-          className={`${inputCls} min-w-0 flex-1`}
-        />
-        <PrimaryButton onClick={onLock} className="shrink-0">
-          ပိတ်ရန်
-        </PrimaryButton>
-      </div>
-      {msg && <p className="mt-2 text-sm text-red-600">{msg}</p>}
-      {locks.length > 0 && (
-        <ul className="mt-3 space-y-1.5 text-sm">
-          {locks.map((m) => (
-            <li key={m} className="flex items-center justify-between gap-2">
-              <span>🔒 {m.slice(0, 7)}</span>
-              {isPrimaryOwner && (
-                <SecondaryButton size="sm" onClick={() => onUnlock(m)}>
-                  ပြန်ဖွင့်ရန်
-                </SecondaryButton>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-    </Card>
-  )
 }
 
 export default function ReportsPage() {
@@ -1247,7 +1171,7 @@ export default function ReportsPage() {
         </>
       )}
 
-      {isOM && <MonthLockSection />}
+      {isOM && <MonthLockCard className="print:hidden" />}
     </div>
   )
 }

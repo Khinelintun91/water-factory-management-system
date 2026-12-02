@@ -35,6 +35,8 @@ const KIND_STYLE: Record<string, { icon: string; chip: string }> = {
   expense_delete: { icon: '🗑️', chip: 'bg-red-100 dark:bg-red-900/50' },
   dispute: { icon: '⚠️', chip: 'bg-red-100 dark:bg-red-900/50' },
   dispute_reply: { icon: '✅', chip: 'bg-green-100 dark:bg-green-900/50' },
+  month_unlock: { icon: '🔓', chip: 'bg-red-100 dark:bg-red-900/50' },
+  write_off: { icon: '📝', chip: 'bg-red-100 dark:bg-red-900/50' },
   data_quality: { icon: '🔍', chip: 'bg-amber-100 dark:bg-amber-900/50' },
   digest: { icon: '📰', chip: 'bg-sky-100 dark:bg-sky-900/50' },
 }

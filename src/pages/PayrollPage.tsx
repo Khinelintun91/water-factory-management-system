@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useAuth } from '../context/AuthContext'
 import { supabase } from '../lib/supabase'
 import { friendlyError } from '../lib/friendlyError'
 import { formatMoneyInput, parseMoneyDigits } from '../lib/moneyInput'
 import { fetchAll } from '../lib/fetchAll'
+import { canEditPayrollRow } from '../lib/pack2Guards'
 import {
   formatMMK,
   personName,
@@ -33,19 +35,14 @@ const MONTH_NAMES = [
 ]
 
 /**
- * Month options: every month from the 2020-01 floor through next month,
- * newest first. The business keeps ALL history, so any past month must
- * stay reachable in this selector.
+ * Month options: every month from the 2020-01 floor through the CURRENT Yangon
+ * month (newest first; future months disallowed by migration 0059 OA-7A).
  */
 function monthOptions(): { value: string; label: string }[] {
   const [y, m] = todayYangon().split('-').map(Number)
   const out: { value: string; label: string }[] = []
   let yy = y
-  let mm = m + 1
-  if (mm === 13) {
-    mm = 1
-    yy += 1
-  }
+  let mm = m
   while (yy > 2020 || (yy === 2020 && mm >= 1)) {
     out.push({
       value: `${yy}-${String(mm).padStart(2, '0')}`,
@@ -60,11 +57,9 @@ function monthOptions(): { value: string; label: string }[] {
   return out
 }
 
-/** Primary role only (user_roles removed in 0058); co_owner implies manager. */
+/** Primary role only (user_roles removed in 0058). */
 function effectiveRoles(primary: Role): Role[] {
-  const set = new Set<Role>([primary])
-  if (set.has('co_owner')) set.add('manager')
-  return [...set]
+  return [primary]
 }
 
 /** Turn pay_month RPC errors into a readable Burmese message. */
@@ -148,12 +143,12 @@ export default function PayrollPage() {
     load()
   }, [load])
 
-  // Port of the old app's computePayroll: population = active users whose
-  // primary role is staff/manager/co_owner (primary owner and agent
-  // accounts excluded); deduction plan and outstanding mirror the RPC.
+  // Payroll population (migration 0059): active staff & manager accounts only.
+  // Primary owner, co_owner (brothers split net profit, no salaries), and
+  // agent accounts are excluded from payroll.
   const rows = useMemo<UserPayroll[]>(() => {
     const population = profiles.filter(
-      (p) => p.role === 'staff' || p.role === 'manager' || p.role === 'co_owner',
+      (p) => p.role === 'staff' || p.role === 'manager',
     )
     return population.map((user) => {
       const roles = effectiveRoles(user.role)
@@ -282,6 +277,9 @@ function PayrollCard({
   onError: (m: string | null) => void
   onPaid: (username: string) => void
 }) {
+  const { profile, isPrimaryOwner } = useAuth()
+  const isSelf = row.user.id === profile?.id
+  const editable = canEditPayrollRow(row.user.id, profile?.id, row.user.role)
   const paid = row.run !== null
   const [salaryDraft, setSalaryDraft] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -305,7 +303,7 @@ function PayrollCard({
   const salaryValue = salaryDraft ?? String(salarySetting || '')
 
   async function saveSalary() {
-    if (busy) return
+    if (busy || !editable) return
     setBusy(true)
     onError(null)
     const { error } = await supabase
@@ -324,7 +322,7 @@ function PayrollCard({
 
   async function addBonus(e: FormEvent) {
     e.preventDefault()
-    if (busy) return
+    if (busy || !editable) return
     const amount = Number(bonusAmount) || 0
     if (amount <= 0) {
       onError('အပိုဆု ပမာဏ မှန်ကန်စွာ ထည့်ပါ')
@@ -348,7 +346,7 @@ function PayrollCard({
   }
 
   async function deleteBonus(b: Bonus) {
-    if (busy) return
+    if (busy || !editable) return
     setBusy(true)
     onError(null)
     const { error } = await supabase.from('bonuses').delete().eq('id', b.id)
@@ -360,7 +358,7 @@ function PayrollCard({
 
   async function addAdvance(e: FormEvent) {
     e.preventDefault()
-    if (busy) return
+    if (busy || !editable) return
     const amount = Number(advAmount) || 0
     const installment = advMode === 'monthly' ? Number(advInstallment) || 0 : 0
     if (amount <= 0) {
@@ -375,7 +373,7 @@ function PayrollCard({
     onError(null)
     const { error } = await supabase.from('advances').insert({
       user_id: row.user.id,
-      advance_date: advDate,
+      advance_date: isPrimaryOwner ? advDate : todayYangon(),
       amount,
       installment,
       note: advNote.trim() || null,
@@ -391,7 +389,7 @@ function PayrollCard({
   }
 
   async function deleteAdvance(a: AdvanceView) {
-    if (busy) return
+    if (busy || !editable) return
     setBusy(true)
     onError(null)
     const { error } = await supabase.from('advances').delete().eq('id', a.id)
@@ -402,7 +400,7 @@ function PayrollCard({
   }
 
   async function pay() {
-    if (busy) return
+    if (busy || !editable) return
     setBusy(true)
     onError(null)
     const { error } = await supabase.rpc('pay_month', {
@@ -431,25 +429,33 @@ function PayrollCard({
         )}
       </div>
 
+      {isSelf && (
+        <p className="rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+          ကိုယ်တိုင်၏ လစာ/အပိုဆု/ကြိုတင်ငွေကို ပြင်ဆင်၍ မရပါ
+        </p>
+      )}
+
       {/* Salary setting */}
-      <div className="flex items-end gap-2">
-        <Field label="လစဉ် အခြေခံလစာ (ကျပ်)" className="flex-1">
-          <input
-            value={formatMoneyInput(salaryValue)}
-            onChange={(e) => setSalaryDraft(parseMoneyDigits(e.target.value))}
-            inputMode="numeric"
-            className={inputCls}
-          />
-        </Field>
-        <SecondaryButton
-          size="sm"
-          onClick={saveSalary}
-          disabled={busy || salaryDraft === null}
-          className="shrink-0"
-        >
-          သိမ်းရန်
-        </SecondaryButton>
-      </div>
+      {editable && (
+        <div className="flex items-end gap-2">
+          <Field label="လစဉ် အခြေခံလစာ (ကျပ်)" className="flex-1">
+            <input
+              value={formatMoneyInput(salaryValue)}
+              onChange={(e) => setSalaryDraft(parseMoneyDigits(e.target.value))}
+              inputMode="numeric"
+              className={inputCls}
+            />
+          </Field>
+          <SecondaryButton
+            size="sm"
+            onClick={saveSalary}
+            disabled={busy || salaryDraft === null}
+            className="shrink-0"
+          >
+            သိမ်းရန်
+          </SecondaryButton>
+        </div>
+      )}
 
       {/* Summary (preview or stored run figures) */}
       <div className="grid grid-cols-2 gap-2 rounded-xl bg-stone-100/70 p-3 text-sm dark:bg-neutral-800/50">
@@ -487,7 +493,7 @@ function PayrollCard({
                   <span className="text-stone-500 dark:text-neutral-400"> · {b.note}</span>
                 ) : null}
               </span>
-              {!paid &&
+              {editable && !paid &&
                 (confirmBonusId === b.id ? (
                   <span className="flex gap-1">
                     <button
@@ -518,7 +524,7 @@ function PayrollCard({
             <li className="p-3 text-sm text-stone-500 dark:text-neutral-400">အပိုဆု မရှိသေးပါ</li>
           )}
         </ul>
-        {!paid && (
+        {editable && !paid && (
           <form onSubmit={addBonus} className="grid grid-cols-2 gap-2.5">
             <Field label="ပမာဏ (ကျပ်)">
               <input
@@ -565,108 +571,113 @@ function PayrollCard({
                   ဒီလ ဖြတ်မည်: {formatMMK(a.planAmount)}
                 </div>
               )}
-              {confirmAdvanceId === a.id ? (
-                <div className="mt-1 space-y-1">
-                  <p className="text-red-600">
-                    ဒီကြိုတင်ငွေကို ဖျက်ရင် သူ့ ပြန်ဆပ်မှတ်တမ်းတွေပါ အကုန် ပျက်ပါမယ်။
-                    ဆက်ဖျက်မလား?
-                  </p>
-                  <span className="flex gap-1">
-                    <button
-                      onClick={() => deleteAdvance(a)}
-                      disabled={busy}
-                      className="flex min-h-[44px] items-center rounded-lg px-2 font-semibold text-red-600"
-                    >
-                      သေချာပါတယ်, ဖျက်မည်
-                    </button>
-                    <button
-                      onClick={() => setConfirmAdvanceId(null)}
-                      className="flex min-h-[44px] items-center rounded-lg px-2 text-stone-500 dark:text-neutral-400"
-                    >
-                      မဖျက်တော့ပါ
-                    </button>
-                  </span>
-                </div>
-              ) : (
-                <button
-                  onClick={() => setConfirmAdvanceId(a.id)}
-                  disabled={paid && a.repaidThisMonth}
-                  className="mt-1 flex min-h-[44px] items-center rounded-lg px-2 text-red-600 disabled:opacity-40"
-                >
-                  ဖျက်ရန်
-                </button>
-              )}
+              {editable &&
+                (confirmAdvanceId === a.id ? (
+                  <div className="mt-1 space-y-1">
+                    <p className="text-red-600">
+                      ဒီကြိုတင်ငွေကို ဖျက်ရင် သူ့ ပြန်ဆပ်မှတ်တမ်းတွေပါ အကုန် ပျက်ပါမယ်။
+                      ဆက်ဖျက်မလား?
+                    </p>
+                    <span className="flex gap-1">
+                      <button
+                        onClick={() => deleteAdvance(a)}
+                        disabled={busy}
+                        className="flex min-h-[44px] items-center rounded-lg px-2 font-semibold text-red-600"
+                      >
+                        သေချာပါတယ်, ဖျက်မည်
+                      </button>
+                      <button
+                        onClick={() => setConfirmAdvanceId(null)}
+                        className="flex min-h-[44px] items-center rounded-lg px-2 text-stone-500 dark:text-neutral-400"
+                      >
+                        မဖျက်တော့ပါ
+                      </button>
+                    </span>
+                  </div>
+                ) : (
+                  <button
+                    onClick={() => setConfirmAdvanceId(a.id)}
+                    disabled={paid && a.repaidThisMonth}
+                    className="mt-1 flex min-h-[44px] items-center rounded-lg px-2 text-red-600 disabled:opacity-40"
+                  >
+                    ဖျက်ရန်
+                  </button>
+                ))}
             </li>
           ))}
           {row.advances.length === 0 && (
             <li className="p-3 text-sm text-stone-500 dark:text-neutral-400">ကြိုတင်ငွေ မရှိသေးပါ</li>
           )}
         </ul>
-        <form onSubmit={addAdvance} className="grid grid-cols-2 gap-2.5">
-          <Field label="ရက်စွဲ">
-            <input
-              type="date"
-              value={advDate}
-              onChange={(e) => setAdvDate(e.target.value)}
-              required
-              className={inputCls}
-            />
-          </Field>
-          <Field label="ပမာဏ (ကျပ်)">
-            <input
-              value={formatMoneyInput(advAmount)}
-              onChange={(e) => setAdvAmount(parseMoneyDigits(e.target.value))}
-              inputMode="numeric"
-              required
-              className={inputCls}
-            />
-          </Field>
-          <Field label="ပြန်ဆပ်ပုံ">
-            <select
-              value={advMode}
-              onChange={(e) => setAdvMode(e.target.value as 'once' | 'monthly')}
-              className={inputCls}
-            >
-              <option value="once">တစ်ခါတည်း အပြည့် ဖြတ်မည်</option>
-              <option value="monthly">လစဉ် ခွဲဖြတ်မည်</option>
-            </select>
-          </Field>
-          {advMode === 'monthly' ? (
-            <Field label="လစဉ် ဖြတ်မည့် ပမာဏ (ကျပ်)">
+        {editable && (
+          <form onSubmit={addAdvance} className="grid grid-cols-2 gap-2.5">
+            <Field label="ရက်စွဲ">
               <input
-                value={formatMoneyInput(advInstallment)}
-                onChange={(e) => setAdvInstallment(parseMoneyDigits(e.target.value))}
+                type="date"
+                value={isPrimaryOwner ? advDate : todayYangon()}
+                max={todayYangon()}
+                disabled={!isPrimaryOwner}
+                onChange={(e) => setAdvDate(e.target.value)}
+                required
+                className={inputCls}
+              />
+            </Field>
+            <Field label="ပမာဏ (ကျပ်)">
+              <input
+                value={formatMoneyInput(advAmount)}
+                onChange={(e) => setAdvAmount(parseMoneyDigits(e.target.value))}
                 inputMode="numeric"
                 required
                 className={inputCls}
               />
             </Field>
-          ) : (
-            <Field label="မှတ်ချက်">
-              <input
-                value={advNote}
-                onChange={(e) => setAdvNote(e.target.value)}
+            <Field label="ပြန်ဆပ်ပုံ">
+              <select
+                value={advMode}
+                onChange={(e) => setAdvMode(e.target.value as 'once' | 'monthly')}
                 className={inputCls}
-              />
+              >
+                <option value="once">တစ်ခါတည်း အပြည့် ဖြတ်မည်</option>
+                <option value="monthly">လစဉ် ခွဲဖြတ်မည်</option>
+              </select>
             </Field>
-          )}
-          {advMode === 'monthly' && (
-            <Field label="မှတ်ချက်" className="col-span-2">
-              <input
-                value={advNote}
-                onChange={(e) => setAdvNote(e.target.value)}
-                className={inputCls}
-              />
-            </Field>
-          )}
-          <SecondaryButton type="submit" disabled={busy} className="col-span-2">
-            ကြိုတင်ငွေ ထည့်ရန်
-          </SecondaryButton>
-        </form>
+            {advMode === 'monthly' ? (
+              <Field label="လစဉ် ဖြတ်မည့် ပမာဏ (ကျပ်)">
+                <input
+                  value={formatMoneyInput(advInstallment)}
+                  onChange={(e) => setAdvInstallment(parseMoneyDigits(e.target.value))}
+                  inputMode="numeric"
+                  required
+                  className={inputCls}
+                />
+              </Field>
+            ) : (
+              <Field label="မှတ်ချက်">
+                <input
+                  value={advNote}
+                  onChange={(e) => setAdvNote(e.target.value)}
+                  className={inputCls}
+                />
+              </Field>
+            )}
+            {advMode === 'monthly' && (
+              <Field label="မှတ်ချက်" className="col-span-2">
+                <input
+                  value={advNote}
+                  onChange={(e) => setAdvNote(e.target.value)}
+                  className={inputCls}
+                />
+              </Field>
+            )}
+            <SecondaryButton type="submit" disabled={busy} className="col-span-2">
+              ကြိုတင်ငွေ ထည့်ရန်
+            </SecondaryButton>
+          </form>
+        )}
       </div>
 
       {/* Pay */}
-      {!paid &&
+      {editable && !paid &&
         (confirmPay ? (
           <div className="space-y-2 rounded-xl border border-brand-600 p-3 dark:border-brand-800">
             <p className="text-sm">

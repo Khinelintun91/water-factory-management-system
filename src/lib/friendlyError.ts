@@ -111,7 +111,9 @@ export function friendlyError(err: unknown): string {
   if (msg.includes('fleet_closeout_immutable'))
     return 'လုပ်ငန်းပိတ် ပျောက်ဗူး မှတ်တမ်းကို ဖျက်၍ မရပါ'
   if (
-    (msg.includes('reason_required') && !msg.includes('change_reason_required')) ||
+    (msg.includes('reason_required') &&
+      !msg.includes('change_reason_required') &&
+      !msg.includes('unlock_reason_required')) ||
     msg.includes('fleet_events_reason_check')
   )
     return 'အကြောင်းရင်း (အနည်းဆုံး ၂ လုံး) ရေးပါ'
@@ -130,6 +132,46 @@ export function friendlyError(err: unknown): string {
     return 'စာရင်းပိတ် အသုံးစရိတ်ကို စာရင်းပိတ် လုပ်ငန်းစဉ်မှသာ ထည့်သွင်းနိုင်ပါသည်'
   if (msg.includes('audit_log_immutable'))
     return 'ပြောင်းလဲမှု မှတ်တမ်းကို ပြင်ဆင်/ဖျက်သိမ်း၍ မရပါ'
+
+  // Pre-pilot hardening Pack 2 (migration 0059)
+  if (msg.includes('future_date_not_allowed'))
+    return 'အနာဂတ် ရက်စွဲဖြင့် မှတ်တမ်း ထည့်သွင်း၍ မရပါ'
+  if (msg.includes('future_month_not_allowed'))
+    return 'အနာဂတ် လအတွက် လုပ်ဆောင်၍ မရပါ'
+  if (msg.includes('invalid_month'))
+    return 'လ ရွေးချယ်မှု မမှန်ပါ'
+  if (msg.includes('unlock_reason_required'))
+    return 'ပြန်ဖွင့်ရသည့် အကြောင်းရင်း (အနည်းဆုံး ၂ လုံး) ရေးပါ'
+  if (msg.includes('month_not_locked'))
+    return 'ဒီလကို ပိတ်မထားပါ'
+  if (msg.includes('writeoff_note_required'))
+    return 'ကြွေးပယ်ဖျက် အကြောင်းရင်း (အနည်းဆုံး ၂ လုံး) ရေးပါ'
+  if (msg.includes('self_payroll_forbidden'))
+    return 'ကိုယ်တိုင်၏ လစာ/အပိုဆု/ကြိုတင်ငွေကို ပြင်ဆင်၍ မရပါ'
+  if (msg.includes('invalid_payroll_target'))
+    return 'ဒီအကောင့်သည် လစာပေးမည့် ဝန်ထမ်း မဟုတ်ပါ'
+  if (msg.includes('current_pin_required'))
+    return 'လက်ရှိ PIN ထည့်ပါ'
+  if (msg.includes('current_pin_incorrect'))
+    return 'လက်ရှိ PIN မှားယွင်းနေပါသည်'
+  if (msg.includes('created_by_immutable'))
+    return 'မှတ်တမ်း ထည့်သွင်းသူကို ပြောင်းလဲ၍ မရပါ'
+  if (
+    msg.includes('expense_date_immutable') ||
+    msg.includes('deposit_date_immutable') ||
+    msg.includes('writeoff_date_immutable') ||
+    msg.includes('advance_date_immutable') ||
+    msg.includes('handover_date_immutable') ||
+    msg.includes('move_date_immutable') ||
+    msg.includes('month_immutable')
+  )
+    return 'မှတ်တမ်း ပြင်ဆင်ရာတွင် ရက်စွဲ/လ ကို ပြောင်းလဲ၍ မရပါ'
+  if (
+    msg.includes('agent_id_immutable') ||
+    msg.includes('user_id_immutable') ||
+    msg.includes('employee_id_immutable')
+  )
+    return 'မှတ်တမ်း ပြင်ဆင်ရာတွင် သက်ဆိုင်သူကို ပြောင်းလဲ၍ မရပါ'
 
   if (msg.includes('recount_not_matched'))
     return 'ကိုက်ညီသော ပြန်ရေတွက်မှု မရှိသေးပါ'

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { friendlyError } from '../lib/friendlyError'
 import { useAuth } from '../context/AuthContext'
+import { validateOwnerOwnPinReset } from '../lib/pack2Guards'
 import {
   formatMMK,
   personName,
@@ -33,7 +35,11 @@ function rpcCodeMessage(message: string): string | null {
     return 'username သည် အင်္ဂလိပ် အသေး စာလုံး, ဂဏန်း, _ . - သာ ဖြစ်ရပါမယ် (၃–၃၂ လုံး)'
   if (message.includes('pin_must_be_4_to_12_digits')) return 'PIN သည် ဂဏန်း ၄–၁၂ လုံး ဖြစ်ရပါမယ်'
   if (message.includes('pin_must_be_6_to_12_digits'))
-    return 'ပိုင်ရှင်/မန်နေဂျာ PIN သည် ဂဏန်း ၆–၁၂ လုံး ဖြစ်ရပါမယ်'
+    return 'တွဲဖက်ပိုင်ရှင်/မန်နေဂျာ PIN သည် ဂဏန်း ၆–၁၂ လုံး ဖြစ်ရပါမယ်'
+  if (message.includes('pin_must_be_8_to_12_digits'))
+    return 'ပိုင်ရှင် PIN သည် ဂဏန်း ၈–၁၂ လုံး ဖြစ်ရပါမယ်'
+  if (message.includes('current_pin_required')) return 'လက်ရှိ PIN ထည့်ပါ'
+  if (message.includes('current_pin_incorrect')) return 'လက်ရှိ PIN မှားယွင်းနေပါသည်'
   if (message.includes('agent_id_required')) return 'ကိုယ်စားလှယ် အကောင့်အတွက် agent ရွေးပါ'
   if (message.includes('single_owner_only')) return 'ပိုင်ရှင် အကောင့် တစ်ခုသာ ခွင့်ပြုထားပါသည်'
   return null
@@ -55,7 +61,7 @@ const ROLE_GROUP_ORDER: Role[] = ['owner', 'co_owner', 'manager', 'staff', 'agen
 const CREATABLE_ROLES: Role[] = ['co_owner', 'manager', 'staff', 'agent']
 
 export default function UsersPage() {
-  const { isPrimaryOwner } = useAuth()
+  const { profile: me, isPrimaryOwner } = useAuth()
   const [rows, setRows] = useState<Profile[]>([])
   const [loginLogs, setLoginLogs] = useState<LoginLogRow[]>([])
   const [logsOpen, setLogsOpen] = useState(false)
@@ -231,7 +237,7 @@ export default function UsersPage() {
           </SecondaryButton>
         </div>
         <DisplayNameEditor profile={p} onMsg={showMsg} onChanged={load} />
-        <PinResetEditor profile={p} onMsg={showMsg} onOk={showOk} />
+        <PinResetEditor profile={p} isSelf={p.id === me?.id} onMsg={showMsg} onOk={showOk} />
       </li>
     )
   }
@@ -567,31 +573,65 @@ function DisplayNameEditor({
  */
 function PinResetEditor({
   profile,
+  isSelf,
   onMsg,
   onOk,
 }: {
   profile: Profile
+  isSelf: boolean
   onMsg: (m: string | null) => void
   onOk: (m: string) => void
 }) {
+  const navigate = useNavigate()
   const [open, setOpen] = useState(false)
+  const [currentPin, setCurrentPin] = useState('')
   const [value, setValue] = useState('')
+  const [confirmPin, setConfirmPin] = useState('')
   const [busy, setBusy] = useState(false)
 
+  function resetFields() {
+    setCurrentPin('')
+    setValue('')
+    setConfirmPin('')
+  }
+
   async function save() {
-    setBusy(true)
     onMsg(null)
+    if (isSelf) {
+      const check = validateOwnerOwnPinReset({
+        currentPin,
+        newPin: value,
+        confirmPin,
+      })
+      if (!check.ok) {
+        onMsg(check.error)
+        return
+      }
+    }
+    setBusy(true)
     const { error } = await supabase.rpc('admin_reset_pin', {
       p_user_id: profile.id,
       p_new_pin: value,
+      ...(isSelf ? { p_current_pin: currentPin } : {}),
     })
     setBusy(false)
     if (error) {
+      if (isSelf && error.message.includes('current_pin_incorrect')) {
+        void supabase.rpc('log_failed_login', {
+          p_username: profile.username,
+          p_user_agent: 'own_pin_reset',
+        })
+      }
       onMsg(rpcCodeMessage(error.message) ?? `PIN အသစ် သတ်မှတ်၍ မရပါ: ${friendlyError(error)}`)
       return
     }
     setOpen(false)
-    setValue('')
+    resetFields()
+    if (isSelf) {
+      await supabase.auth.signOut()
+      navigate('/login', { replace: true })
+      return
+    }
     onOk('PIN အသစ် သတ်မှတ်ပြီးပါပြီ (lockout ပါ ပယ်ဖျက်ပြီးပါပြီ)')
   }
 
@@ -603,6 +643,63 @@ function PinResetEditor({
       >
         PIN အသစ် သတ်မှတ်ရန်
       </button>
+    )
+  }
+
+  if (isSelf) {
+    return (
+      <div className="mt-2 space-y-2 rounded-xl border border-stone-200 bg-stone-50/70 p-3 dark:border-neutral-800 dark:bg-neutral-800/40">
+        <Field label="လက်ရှိ PIN">
+          <input
+            type="password"
+            value={currentPin}
+            onChange={(e) => setCurrentPin(e.target.value.replace(/\D/g, '').slice(0, 12))}
+            inputMode="numeric"
+            placeholder="လက်ရှိ PIN ဂဏန်း"
+            className={inputCls}
+            autoFocus
+          />
+        </Field>
+        <Field label="PIN အသစ် (၈–၁၂ လုံး)">
+          <input
+            type="password"
+            value={value}
+            onChange={(e) => setValue(e.target.value.replace(/\D/g, '').slice(0, 12))}
+            inputMode="numeric"
+            placeholder="PIN အသစ် (ဂဏန်း ၈–၁၂ လုံး)"
+            className={inputCls}
+          />
+        </Field>
+        <Field label="PIN အသစ် ထပ်ရိုက်ပါ">
+          <input
+            type="password"
+            value={confirmPin}
+            onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 12))}
+            inputMode="numeric"
+            placeholder="PIN အသစ် ထပ်ရိုက်ပါ"
+            className={inputCls}
+          />
+        </Field>
+        <p className="text-xs text-stone-500 dark:text-neutral-400">
+          ကိုယ်တိုင် PIN ပြောင်းပြီးပါက စက်အားလုံးမှ ထွက်သွားမည်ဖြစ်ပြီး PIN အသစ်ဖြင့် ပြန်ဝင်ရပါမည်။
+        </p>
+        <div className="flex gap-2">
+          <PrimaryButton size="sm" onClick={save} disabled={busy} className="flex-1">
+            သတ်မှတ်ရန်
+          </PrimaryButton>
+          <SecondaryButton
+            size="sm"
+            onClick={() => {
+              setOpen(false)
+              resetFields()
+            }}
+            disabled={busy}
+            className="flex-1"
+          >
+            မလုပ်တော့ပါ
+          </SecondaryButton>
+        </div>
+      </div>
     )
   }
 
@@ -624,7 +721,10 @@ function PinResetEditor({
         </PrimaryButton>
         <SecondaryButton
           size="sm"
-          onClick={() => setOpen(false)}
+          onClick={() => {
+            setOpen(false)
+            resetFields()
+          }}
           disabled={busy}
           className="shrink-0"
         >
@@ -632,7 +732,7 @@ function PinResetEditor({
         </SecondaryButton>
       </div>
       <p className="mt-1 text-xs text-stone-500 dark:text-neutral-400">
-        ဝန်ထမ်း/ကိုယ်စားလှယ် ၄ လုံး+, ပိုင်ရှင်/မန်နေဂျာ ၆ လုံး+
+        ဝန်ထမ်း/ကိုယ်စားလှယ် ၄ လုံး+, တွဲဖက်ပိုင်ရှင်/မန်နေဂျာ ၆ လုံး+, ပိုင်ရှင် ၈ လုံး+
       </p>
     </div>
   )
