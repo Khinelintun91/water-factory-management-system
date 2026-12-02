@@ -115,6 +115,22 @@ export function friendlyError(err: unknown): string {
     msg.includes('fleet_events_reason_check')
   )
     return 'အကြောင်းရင်း (အနည်းဆုံး ၂ လုံး) ရေးပါ'
+  // Pre-pilot hardening (migration 0058)
+  if (msg.includes('single_owner_only') || msg.includes('profiles_one_active_owner'))
+    return 'ပိုင်ရှင် အကောင့် တစ်ခု ရှိပြီးသားပါ — ပိုင်ရှင် အကောင့် ထပ်ဖွင့်၍ မရပါ'
+  if (msg.includes('profile_username_immutable'))
+    return 'အသုံးပြုသူ အမည် (username) ကို ပြောင်းလဲ၍ မရပါ'
+  if (msg.includes('profile_role_immutable'))
+    return 'အကောင့် အခန်းကဏ္ဍကို တိုက်ရိုက် ပြောင်းလဲ၍ မရပါ'
+  if (msg.includes('profile_agent_link_immutable'))
+    return 'ကိုယ်စားလှယ် ချိတ်ဆက်မှုကို ပြောင်းလဲ၍ မရပါ'
+  if (msg.includes('settlement_expense_immutable'))
+    return 'စာရင်းပိတ် ဈေးကွာ အသုံးစရိတ်ကို ပြင်ဆင်/ဖျက်သိမ်း၍ မရပါ'
+  if (msg.includes('settlement_expense_rpc_only'))
+    return 'စာရင်းပိတ် အသုံးစရိတ်ကို စာရင်းပိတ် လုပ်ငန်းစဉ်မှသာ ထည့်သွင်းနိုင်ပါသည်'
+  if (msg.includes('audit_log_immutable'))
+    return 'ပြောင်းလဲမှု မှတ်တမ်းကို ပြင်ဆင်/ဖျက်သိမ်း၍ မရပါ'
+
   if (msg.includes('recount_not_matched'))
     return 'ကိုက်ညီသော ပြန်ရေတွက်မှု မရှိသေးပါ'
   if (msg.includes('count_not_open'))

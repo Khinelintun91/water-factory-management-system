@@ -43,9 +43,9 @@ const STATUS_CHIP_CLS: Record<Dispute['status'], string> = {
 }
 
 export default function DisputesPage() {
-  const { profile } = useAuth()
-  const isAgent = profile?.role === 'agent'
-  const canManage = profile?.role === 'owner' || profile?.role === 'manager'
+  const { profile, isOM, isStaffPlus } = useAuth()
+  const isAgent = !isStaffPlus && profile?.role === 'agent'
+  const canManage = isOM
   const [rows, setRows] = useState<Dispute[]>([])
   const [loading, setLoading] = useState(true)
   const [msg, setMsg] = useState<string | null>(null)

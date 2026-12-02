@@ -118,7 +118,7 @@ function BackupCard() {
 }
 
 function MonthLockCard() {
-  const { profile } = useAuth()
+  const { profile, isPrimaryOwner } = useAuth()
   const [locks, setLocks] = useState<string[]>([])
   const [showLocks, setShowLocks] = useState(false)
   const [month, setMonth] = useState('')
@@ -203,7 +203,7 @@ function MonthLockCard() {
                 {locks.map((m) => (
                   <li key={m} className="flex items-center justify-between gap-2">
                     <span>🔒 {m.slice(0, 7)}</span>
-                    {profile?.role === 'owner' && (
+                    {isPrimaryOwner && (
                       <SecondaryButton size="sm" onClick={() => onUnlock(m)}>
                         ပြန်ဖွင့်ရန်
                       </SecondaryButton>
@@ -305,7 +305,7 @@ async function fetchDay<T>(table: string, columns: string, dateCol: string, date
 }
 
 function Dashboard() {
-  const { profile, roles } = useAuth()
+  const { isStaffPlus, isOM } = useAuth()
   const [date, setDate] = useState(todayYangon())
   const [entries, setEntries] = useState<DayEntry[]>([])
   const [payments, setPayments] = useState<DayPayment[]>([])
@@ -315,17 +315,10 @@ function Dashboard() {
   const [msg, setMsg] = useState<string | null>(null)
   const [refreshSec, setRefreshSec] = useState(30)
 
-  const staffView = ['owner', 'manager', 'co_owner', 'staff'].some(
-    (r) => roles.includes(r) || profile?.role === r,
-  )
+  const staffView = isStaffPlus
   // L3 (1): expenses table is OM-only in RLS; staff cannot read it, so skip
   // fetching it and hide the expense/net-cash tiles instead of showing "0 ကျပ်".
-  const canSeeExpenses =
-    roles.includes('owner') ||
-    roles.includes('manager') ||
-    profile?.role === 'owner' ||
-    profile?.role === 'manager' ||
-    profile?.role === 'co_owner'
+  const canSeeExpenses = isOM
 
   const load = useCallback(async (d: string) => {
     try {
@@ -1052,11 +1045,8 @@ function BottleStockSummaryCard() {
 }
 
 export default function HomePage() {
-  const { profile, roles } = useAuth()
+  const { profile, isOM } = useAuth()
   const role = profile?.role
-  const isOM = ['owner', 'manager', 'co_owner'].some(
-    (r) => roles.includes(r) || role === r,
-  )
 
   return (
     <div className="space-y-4 lg:space-y-6">

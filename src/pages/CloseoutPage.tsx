@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { useAuth } from '../context/AuthContext'
 import { supabase } from '../lib/supabase'
 import { friendlyError } from '../lib/friendlyError'
 import { formatMoneyInput, parseMoneyDigits } from '../lib/moneyInput'
+import { evaluateCloseoutGate, shouldResetCloseoutConfirm } from '../lib/closeoutGuard'
 import {
   formatMMK,
   todayYangon,
@@ -145,6 +147,7 @@ function StepHeading({ num, title }: { num: string; title: string }) {
 
 export default function CloseoutPage() {
   const { id } = useParams<{ id: string }>()
+  const { isPrimaryOwner } = useAuth()
 
   const [agent, setAgent] = useState<Agent | null>(null)
   const [held, setHeld] = useState(0)
@@ -162,8 +165,10 @@ export default function CloseoutPage() {
   const [returned, setReturned] = useState('')
   const [price, setPrice] = useState('')
   const [note, setNote] = useState('')
+  const [confirmCloseout, setConfirmCloseout] = useState(false)
   const [result, setResult] = useState<AgentSettlement | null>(null)
   const initialized = useRef(false)
+  const confirmInputsRef = useRef({ returned: '', price: '' })
 
   // Step 2 forms
   const [payDate, setPayDate] = useState(todayYangon())
@@ -227,6 +232,16 @@ export default function CloseoutPage() {
     load()
   }, [load])
 
+  // Reset inline confirmation whenever returned-bottle count or price changes.
+  useEffect(() => {
+    if (
+      confirmCloseout &&
+      shouldResetCloseoutConfirm(confirmInputsRef.current, { returned, price })
+    ) {
+      setConfirmCloseout(false)
+    }
+  }, [confirmCloseout, returned, price])
+
   const returnedNum = Number(returned) || 0
   const returnedValid =
     returned !== '' &&
@@ -246,7 +261,7 @@ export default function CloseoutPage() {
     setMsg(null)
     const { error } = await supabase.from('agent_payments').insert({
       agent_id: id,
-      payment_date: payDate,
+      payment_date: isPrimaryOwner ? payDate : todayYangon(),
       amount: Number(payAmount) || 0,
       notes: payNote.trim() || null,
     })
@@ -293,9 +308,11 @@ export default function CloseoutPage() {
     })
     setBusy(false)
     if (error) {
+      setConfirmCloseout(false)
       setMsg(friendlyError(error))
       return
     }
+    setConfirmCloseout(false)
     setResult(data as AgentSettlement)
     await load()
   }
@@ -321,7 +338,13 @@ export default function CloseoutPage() {
   }
 
   const step2Done = outstanding <= 0
-  const canFinalize = returnedValid && step2Done && priceNum > 0
+  const { missingOwnerBlocked, canFinalize } = evaluateCloseoutGate({
+    returnedValid,
+    step2Done,
+    priceNum,
+    missing: preview.missing,
+    isPrimaryOwner,
+  })
 
   const steps: { num: string; label: string; state: StepState }[] = [
     {
@@ -420,10 +443,12 @@ export default function CloseoutPage() {
                 <Field label="ရက်စွဲ">
                   <input
                     type="date"
-                    value={payDate}
+                    value={isPrimaryOwner ? payDate : todayYangon()}
+                    max={todayYangon()}
+                    disabled={!isPrimaryOwner}
                     onChange={(e) => setPayDate(e.target.value)}
                     required
-                    className={inputCls}
+                    className={`${inputCls} disabled:cursor-not-allowed disabled:opacity-60`}
                   />
                 </Field>
                 <Field label="ပမာဏ (ကျပ်)">
@@ -544,6 +569,14 @@ export default function CloseoutPage() {
             🔒 ကြွေး အရင် ရှင်းပြီးမှ ဒီ အဆင့် ဖွင့်ပါမယ်
           </p>
         )}
+        {missingOwnerBlocked && (
+          <p
+            className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+            role="alert"
+          >
+            ပျောက်ဗူးရှိသော စာရင်းပိတ်ခြင်းကို ပိုင်ရှင်သာ လုပ်ဆောင်နိုင်ပါသည်
+          </p>
+        )}
         <input
           value={note}
           onChange={(e) => setNote(e.target.value)}
@@ -551,9 +584,65 @@ export default function CloseoutPage() {
           disabled={!step2Done}
           className={`${inputCls} disabled:cursor-not-allowed disabled:opacity-60`}
         />
-        <PrimaryButton onClick={onFinalize} disabled={!canFinalize || busy} className="w-full">
-          {busy ? 'ပိတ်နေပါတယ်…' : 'စာရင်းပိတ် အတည်ပြုရန်'}
-        </PrimaryButton>
+        {confirmCloseout && canFinalize ? (
+          <div className="space-y-2.5 rounded-xl border border-brand-600 p-3 dark:border-brand-800">
+            <div className="text-sm font-semibold">စာရင်းပိတ် အတည်ပြုချက်</div>
+            <dl className="space-y-1 text-sm">
+              <div className="flex items-baseline justify-between gap-2">
+                <dt className="text-stone-500 dark:text-neutral-400">ပြန်အပ်ဗူး</dt>
+                <dd className="font-medium tabular-nums">{returnedNum.toLocaleString('en-US')} ဗူး</dd>
+              </div>
+              <div className="flex items-baseline justify-between gap-2">
+                <dt className="text-stone-500 dark:text-neutral-400">ပျောက်ဗူး</dt>
+                <dd className="font-medium tabular-nums">{preview.missing.toLocaleString('en-US')} ဗူး</dd>
+              </div>
+              {preview.netRefund > 0 && (
+                <div className="flex items-baseline justify-between gap-2">
+                  <dt className="text-stone-500 dark:text-neutral-400">အမှန် ပြန်အမ်းငွေ</dt>
+                  <dd className="font-bold tabular-nums">{formatMMK(preview.netRefund)}</dd>
+                </div>
+              )}
+              {preview.agentOwes > 0 && (
+                <div className="flex items-baseline justify-between gap-2">
+                  <dt className="text-stone-500 dark:text-neutral-400">ကိုယ်စားလှယ် ပေးရန်ကျန်</dt>
+                  <dd className="font-bold tabular-nums">{formatMMK(preview.agentOwes)}</dd>
+                </div>
+              )}
+              {preview.netRefund === 0 && preview.agentOwes === 0 && (
+                <div className="flex items-baseline justify-between gap-2">
+                  <dt className="text-stone-500 dark:text-neutral-400">အမှန် ပြန်အမ်းငွေ</dt>
+                  <dd className="font-bold tabular-nums">{formatMMK(0)}</dd>
+                </div>
+              )}
+            </dl>
+            <p className="text-xs font-medium text-red-600 dark:text-red-400">
+              စာရင်းပိတ်ပြီးရင် ပြန်ပြင်လို့ မရပါ။
+            </p>
+            <div className="flex gap-2">
+              <PrimaryButton onClick={onFinalize} disabled={!canFinalize || busy} className="flex-1">
+                {busy ? 'ပိတ်နေပါတယ်…' : 'သေချာပါတယ်, စာရင်းပိတ်မည်'}
+              </PrimaryButton>
+              <SecondaryButton
+                onClick={() => setConfirmCloseout(false)}
+                disabled={busy}
+                className="flex-1"
+              >
+                မပိတ်တော့ပါ
+              </SecondaryButton>
+            </div>
+          </div>
+        ) : (
+          <PrimaryButton
+            onClick={() => {
+              confirmInputsRef.current = { returned, price }
+              setConfirmCloseout(true)
+            }}
+            disabled={!canFinalize || busy}
+            className="w-full"
+          >
+            {busy ? 'ပိတ်နေပါတယ်…' : 'စာရင်းပိတ် အတည်ပြုရန်'}
+          </PrimaryButton>
+        )}
         <p className="text-xs text-stone-500 dark:text-neutral-400">
           အတည်ပြုလိုက်ရင် ကိုယ်စားလှယ်ကို ပိတ်ပြီး စာရင်းပိတ် မှတ်တမ်း သိမ်းပါမယ်။ ဈေးကွာ
           ရှိရင် (ဈေးကွာ ၀ ထက် များရင်) အသုံးစရိတ်ထဲမှာ «ဗူးအပေါင် ဈေးကွာ» မှတ်တမ်း

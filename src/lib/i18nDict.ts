@@ -1473,4 +1473,22 @@ export const EN: Record<string, string> = {
   "ရေမယူ/ဗူးမအပ်တာ": "No delivery/return for",
   "စောင့်ကြည့်အဆင့်:": "Watch level:",
   "အမြန်စစ်ဆေးရန် (ရေမယူ/ဗူးမအပ်):": "Urgent check (no delivery/return):",
+
+  // Pre-Pilot Hardening Pack 1 (migration 0058) — closeout confirm, settlement
+  // read-only badge & 0058 error messages.
+  "စာရင်းပိတ် အလိုအလျောက်": "Auto-booked by close-out",
+  "စာရင်းပိတ် အတည်ပြုချက်": "Close-out confirmation",
+  "ပြန်အပ်ဗူး": "Returned bottles",
+  "ပျောက်ဗူး": "Missing bottles",
+  "စာရင်းပိတ်ပြီးရင် ပြန်ပြင်လို့ မရပါ။": "Once finalized, this close-out cannot be undone.",
+  "သေချာပါတယ်, စာရင်းပိတ်မည်": "Yes, finalize close-out",
+  "မပိတ်တော့ပါ": "Cancel",
+  "ပိုင်ရှင် အကောင့် တစ်ခုသာ ခွင့်ပြုထားပါသည်": "Only one primary owner account is allowed",
+  "ပိုင်ရှင် အကောင့် တစ်ခု ရှိပြီးသားပါ — ပိုင်ရှင် အကောင့် ထပ်ဖွင့်၍ မရပါ": "A primary owner account already exists — cannot create another owner",
+  "အသုံးပြုသူ အမည် (username) ကို ပြောင်းလဲ၍ မရပါ": "Username cannot be changed",
+  "အကောင့် အခန်းကဏ္ဍကို တိုက်ရိုက် ပြောင်းလဲ၍ မရပါ": "Account role cannot be changed directly",
+  "ကိုယ်စားလှယ် ချိတ်ဆက်မှုကို ပြောင်းလဲ၍ မရပါ": "Agent link cannot be changed",
+  "စာရင်းပိတ် ဈေးကွာ အသုံးစရိတ်ကို ပြင်ဆင်/ဖျက်သိမ်း၍ မရပါ": "Close-out price-difference expense cannot be edited or deleted",
+  "စာရင်းပိတ် အသုံးစရိတ်ကို စာရင်းပိတ် လုပ်ငန်းစဉ်မှသာ ထည့်သွင်းနိုင်ပါသည်": "Close-out expenses can only be created through the close-out process",
+  "ပြောင်းလဲမှု မှတ်တမ်းကို ပြင်ဆင်/ဖျက်သိမ်း၍ မရပါ": "Audit log entries cannot be edited or deleted",
 };

@@ -31,6 +31,7 @@ import { DropIcon, MoreIcon, NavIcon } from './components/icons'
 import { Card, LoadingState, PrimaryButton, SecondaryButton } from './components/ui'
 import { applyStoredTheme } from './lib/theme'
 import { applyLanguage } from './lib/i18n'
+import { canAccessRoute } from './lib/roles'
 
 applyStoredTheme()
 applyLanguage()
@@ -51,7 +52,13 @@ function useFactoryName(): string {
   return name
 }
 
-const NAV: { to: string; label: string; agentLabel?: string; roles: string[] }[] = [
+const NAV: {
+  to: string
+  label: string
+  agentLabel?: string
+  roles: string[]
+  primaryOwnerOnly?: boolean
+}[] = [
   { to: '/', label: 'ပင်မ', roles: ['owner', 'manager', 'staff', 'agent'] },
   { to: '/entries', label: 'ပို့ဆောင်မှုများ', roles: ['owner', 'manager', 'staff', 'agent'] },
   { to: '/payments', label: 'ငွေကောက်ခံမှုများ', agentLabel: 'ငွေပေးချေမှုများ', roles: ['owner', 'manager', 'staff', 'agent'] },
@@ -66,8 +73,8 @@ const NAV: { to: string; label: string; agentLabel?: string; roles: string[] }[]
   { to: '/data-quality', label: 'ဒေတာ စစ်ဆေးမှု', roles: ['owner', 'manager'] },
   { to: '/history', label: 'ပြောင်းလဲမှုမှတ်တမ်း', roles: ['owner', 'manager'] },
   { to: '/disputes', label: 'အငြင်းပွားမှုများ', roles: ['owner', 'manager', 'agent'] },
-  { to: '/damage-items', label: 'ပျက်စီးမှု ဈေးနှုန်းများ', roles: ['owner'] },
-  { to: '/users', label: 'အသုံးပြုသူများ', roles: ['owner'] },
+  { to: '/damage-items', label: 'ပျက်စီးမှု ဈေးနှုန်းများ', roles: ['owner'], primaryOwnerOnly: true },
+  { to: '/users', label: 'အသုံးပြုသူများ', roles: ['owner'], primaryOwnerOnly: true },
   { to: '/my', label: 'ကျွန်ုပ်၏ စာရင်း', roles: ['agent'] },
   { to: '/settings', label: 'ဆက်တင်', roles: ['owner', 'manager', 'staff', 'agent'] },
 ]
@@ -82,11 +89,23 @@ function isNavActive(to: string, pathname: string): boolean {
 }
 
 /** Route-level role gate (defense in depth; RLS remains the real boundary).
- *  Uses the EFFECTIVE roles (primary + extras; co_owner counts as manager). */
-function Guard({ roles: allowed, children }: { roles: string[]; children: ReactNode }) {
-  const { profile, roles } = useAuth()
+ *  Uses canonical primary-role permissions (primaryOwnerOnly matches DB
+ *  `app_role() = 'owner'`). */
+function Guard({
+  roles: allowed,
+  primaryOwnerOnly,
+  children,
+}: {
+  roles: string[]
+  primaryOwnerOnly?: boolean
+  children: ReactNode
+}) {
+  const { profile, roles, isPrimaryOwner } = useAuth()
   if (!profile) return null
-  return allowed.some((r) => roles.includes(r)) ? (
+  return canAccessRoute(
+    { roles: allowed, primaryOwnerOnly },
+    { roles: roles as never, isPrimaryOwner },
+  ) ? (
     <>{children}</>
   ) : (
     <Navigate to="/" replace />
@@ -94,7 +113,17 @@ function Guard({ roles: allowed, children }: { roles: string[]; children: ReactN
 }
 
 export default function App() {
-  const { loading, configured, session, profile, profileStatus, roles, signOut, refreshProfile } = useAuth()
+  const {
+    loading,
+    configured,
+    session,
+    profile,
+    profileStatus,
+    roles,
+    isPrimaryOwner,
+    signOut,
+    refreshProfile,
+  } = useAuth()
   const factoryName = useFactoryName()
   const location = useLocation()
   const [moreOpen, setMoreOpen] = useState(false)
@@ -188,7 +217,9 @@ export default function App() {
   // agent → factory: he pays, never receives). Keyed on the primary role,
   // the same gate the pages themselves use; every other role's labels are
   // exactly the NAV defaults.
-  const nav = NAV.filter((n) => n.roles.some((r) => roles.includes(r))).map((n) =>
+  const nav = NAV.filter((n) =>
+    canAccessRoute(n, { roles: roles as never, isPrimaryOwner }),
+  ).map((n) =>
     profile.role === 'agent' && n.agentLabel ? { ...n, label: n.agentLabel } : n,
   )
 
@@ -392,7 +423,7 @@ export default function App() {
             <Route
               path="/damage-items"
               element={
-                <Guard roles={['owner']}>
+                <Guard roles={['owner']} primaryOwnerOnly>
                   <DamageItemsPage />
                 </Guard>
               }
@@ -400,7 +431,7 @@ export default function App() {
             <Route
               path="/users"
               element={
-                <Guard roles={['owner']}>
+                <Guard roles={['owner']} primaryOwnerOnly>
                   <UsersPage />
                 </Guard>
               }

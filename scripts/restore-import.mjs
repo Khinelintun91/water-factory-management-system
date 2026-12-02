@@ -63,7 +63,7 @@ if (payload.app !== 'water-factory-management-system' || payload.version !== 1) 
 
 // FK-safe order (agents <-> profiles is a cycle, broken by replica mode).
 const ORDER = [
-  'expense_categories', 'agents', 'agent_contacts', 'profiles', 'user_roles',
+  'expense_categories', 'agents', 'agent_contacts', 'profiles',
   'salary_settings', 'notify_prefs', 'push_tokens', 'app_settings',
   'month_locks', 'daily_entries', 'agent_payments', 'expenses',
   'inventory_movements', 'disputes', 'agent_deposits', 'write_offs',
@@ -91,7 +91,6 @@ const ORPHAN_CHECKS = [
   ['profiles', 'agent_id', 'agents'],
   ['push_tokens', 'profile_id', 'profiles'],
   ['salary_settings', 'user_id', 'profiles'],
-  ['user_roles', 'profile_id', 'profiles'],
   ['write_offs', 'agent_id', 'agents'],
 ]
 

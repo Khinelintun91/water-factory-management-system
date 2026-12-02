@@ -194,3 +194,160 @@ part of the product schema; never apply them to a Supabase project.
 **Re-run this drill:** after any migration that adds a table, after any
 change to `src/lib/backup.ts`, and at least quarterly. An untested
 backup is not a backup.
+
+---
+
+## 10. Break-glass recovery & primary ownership transfer (family Supabase SQL Editor)
+
+> **Design rule (migration `0058` / OA-4):** There is **one active primary `owner`**
+> (`profiles_one_active_owner`), and `profiles.role` cannot be edited from the
+> app client (`zzz_profiles_immutable_columns`). There is **deliberately NO
+> in-app ownership-transfer RPC** — an in-app transfer button would become a
+> single-click takeover vector if the owner's phone were ever unlocked.
+>
+> Recovery or ownership handover happens ONLY through the family's own
+> **Supabase Dashboard → SQL Editor** (running as the privileged `postgres`
+> role).
+
+### 10.1 Sealed offline copy (prepare BEFORE going live)
+
+Keep a **printed / sealed offline copy** of the following in the family's
+physical safe (never stored in the repo or in chat):
+
+1. Supabase organization/project login email + recovery method (2FA recovery
+   codes / password manager emergency access) so a designated brother can open
+   the Supabase Dashboard if the sole primary owner is unreachable or
+   incapacitated.
+2. The Supabase project URL / project ref.
+3. The SQL recipes below (§10.2 and §10.3).
+
+### 10.2 Emergency PIN reset for the primary owner (forgot PIN / locked out)
+
+If the primary owner forgets their PIN or is locked out, open **Supabase
+Dashboard → SQL Editor** and run (replace `<owner_username>` and `<new_6_to_12_digit_pin>`):
+
+```sql
+begin;
+
+-- 1) Update the owner's Auth password (bcrypt via pgcrypto, matching admin_reset_pin)
+update auth.users
+   set encrypted_password = extensions.crypt('<new_6_to_12_digit_pin>', extensions.gen_salt('bf')),
+       updated_at = now()
+ where id = (
+   select id from public.profiles
+    where username = '<owner_username>'
+      and role = 'owner'
+      and active = true
+ );
+
+-- 2) Clear any login lockout rows for that username
+delete from public.login_attempts
+ where username = lower('<owner_username>');
+
+-- 3) Revoke all existing sessions so any stolen/lost phone is signed out immediately
+delete from auth.sessions
+ where user_id = (
+   select id from public.profiles
+    where username = '<owner_username>'
+      and role = 'owner'
+ );
+
+commit;
+```
+
+### 10.3 Atomic primary ownership transfer (without disabling `guard_last_owner`)
+
+Two database invariants guard `profiles`:
+
+- `guard_last_owner` (`0008`, `BEFORE UPDATE OR DELETE`): refuses to demote or
+  deactivate the **last** active `owner` (so you cannot demote the old owner
+  first).
+- `profiles_one_active_owner` (`0058`, partial unique index on `(role) where role = 'owner' and active`):
+  refuses to have **two** active owners simultaneously.
+
+Because PostgreSQL enforces unique indexes at statement completion (unless
+deferred — and unique indexes are non-deferrable), promoting the new owner
+while the old owner is still active fails `profiles_one_active_owner`, while
+demoting the old owner first fails `guard_last_owner`.
+
+**Safe atomic transfer recipe** (single transaction, keeping `guard_last_owner`
+active — do **not** drop or disable triggers): inside ONE `BEGIN ... COMMIT`
+transaction, drop `profiles_one_active_owner`, promote the **new** owner first
+(so `guard_last_owner` always sees at least one active owner), demote the
+**old** owner second, and recreate `profiles_one_active_owner` before
+committing. Any error rolls back the entire transaction untouched.
+
+> **Important:** Verify the exact UUIDs first with
+> `select id, username, role, active from public.profiles where role in ('owner', 'co_owner');`
+
+```sql
+-- Atomic primary ownership swap (SQL Editor as postgres).
+-- Replace <new_owner_uuid> (an existing active co_owner) and <old_owner_uuid>
+-- (the current active owner). Runs in ONE transaction; rolls back cleanly on any error.
+begin;
+
+-- Sanity check: confirm target is active and current owner exists
+do $$
+declare
+  v_old uuid := '<old_owner_uuid>';
+  v_new uuid := '<new_owner_uuid>';
+begin
+  if not exists (select 1 from public.profiles where id = v_old and role = 'owner' and active) then
+    raise exception 'old_owner_not_found_or_inactive';
+  end if;
+  if not exists (select 1 from public.profiles where id = v_new and active and role <> 'owner') then
+    raise exception 'new_owner_not_found_or_inactive';
+  end if;
+end $$;
+
+-- Step 1: Temporarily allow the swap ONLY inside this transaction by swapping
+-- in one statement where the NEW owner row is promoted BEFORE the old owner
+-- row is demoted (so guard_last_owner always sees >= 1 active owner).
+-- Note: because PostgreSQL checks partial unique indexes per-row during UPDATE,
+-- we briefly drop and recreate the partial unique index inside this SAME
+-- atomic transaction (if anything fails, ROLLBACK restores everything).
+drop index public.profiles_one_active_owner;
+
+-- Promote NEW owner FIRST (guard_last_owner sees 2 active owners, passes)
+update public.profiles
+   set role = 'owner', active = true
+ where id = '<new_owner_uuid>';
+
+-- Demote OLD owner SECOND to co_owner (guard_last_owner still sees NEW owner active, passes!)
+-- To deactivate the old owner instead of keeping them as co_owner, set active = false.
+update public.profiles
+   set role = 'co_owner'
+ where id = '<old_owner_uuid>';
+
+-- Recreate the partial unique index (verifies exactly 1 active owner before COMMIT)
+create unique index profiles_one_active_owner
+  on public.profiles (role)
+  where role = 'owner' and active;
+
+-- Verify exactly 1 active owner exists before committing
+do $$
+begin
+  if (select count(*) from public.profiles where role = 'owner' and active) <> 1 then
+    raise exception 'expected_exactly_one_active_owner';
+  end if;
+end $$;
+
+-- Revoke sessions on both accounts so both phones pick up their new roles cleanly
+delete from auth.sessions
+ where user_id in ('<old_owner_uuid>', '<new_owner_uuid>');
+
+commit;
+```
+
+Notes on this recipe:
+
+1. `guard_last_owner` stays **enabled throughout** — promoting the new owner
+   first guarantees the database never has 0 active owners at any instant.
+2. `profiles_one_active_owner` is dropped and recreated **inside the same
+   transaction** (`BEGIN ... COMMIT`); PostgreSQL holds an exclusive lock on
+   the table for those milliseconds and will refuse to commit if `count(*) <> 1`.
+3. `zzz_profiles_immutable_columns` allows the `postgres` SQL Editor role
+   (it blocks only `authenticated` and `anon`), so no trigger disabling is needed.
+4. Both `UPDATE`s still fire `audit_row_change`, leaving an immutable trail in
+   `audit_log` of who became `owner` and who moved to `co_owner`.
+

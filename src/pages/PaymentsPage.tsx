@@ -96,15 +96,11 @@ function monthOptions(): { value: string; label: string }[] {
 }
 
 export default function PaymentsPage() {
-  const { profile, roles } = useAuth()
-  const canWrite =
-    roles.includes('owner') || roles.includes('manager') || roles.includes('staff')
-  const isAgent = !canWrite && (profile?.role === 'agent' || roles.includes('agent'))
-  // Rule A (migration 0045, enforced in RLS): owner/manager (effective
-  // roles; co_owner counts as manager) may edit/delete any row, staff
-  // only rows they created. The buttons mirror the DB rule so staff
-  // never see ပြင်/ဖျက် on another staff member's record.
-  const isOM = roles.includes('owner') || roles.includes('manager')
+  const { profile, isPrimaryOwner, isOM, isStaffPlus } = useAuth()
+  const canWrite = isStaffPlus
+  const isAgent = !canWrite && profile?.role === 'agent'
+  // Rule A (migration 0045, enforced in RLS): owner/manager (co_owner counts
+  // as manager) may edit/delete any row, staff only rows they created.
   const canEditRow = (r: PaymentRow) => isOM || r.created_by === profile?.id
   const myAgentId = profile?.agent_id ?? null
   const [agents, setAgents] = useState<Agent[]>([])
@@ -151,9 +147,9 @@ export default function PaymentsPage() {
   // current user is the default receiver and is sent explicitly.
   const [receivedBy, setReceivedBy] = useState('')
   const [notes, setNotes] = useState('')
-  // Owner-only backdating (same exception as EntriesPage): only the owner
-  // sees a date field; every other role's payments are dated today.
-  const isOwner = profile?.role === 'owner'
+  // Owner-only backdating (same exception as EntriesPage): only the primary
+  // owner sees a date field; every other role's payments are dated today.
+  const isOwner = isPrimaryOwner
   const [payDate, setPayDate] = useState(todayYangon())
   const [confirming, setConfirming] = useState(false)
 

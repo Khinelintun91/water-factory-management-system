@@ -25,13 +25,12 @@ const BACKUP_TABLES: { table: string; orderBy: string }[] = [
   { table: 'disputes', orderBy: 'id' },
   { table: 'month_locks', orderBy: 'month' },
   { table: 'profiles', orderBy: 'id' },
-  // Phase A–C tables (migrations 0006/0009/0011), placed after the tables
-  // they reference: user_roles, salary_settings, advances, bonuses,
-  // payroll_runs, cash_handovers, notifications, notify_prefs and
+  // Phase A–C tables (migrations 0006/0009/0011; user_roles dropped in 0058),
+  // placed after the tables they reference: salary_settings, advances,
+  // bonuses, payroll_runs, cash_handovers, notifications, notify_prefs and
   // push_tokens hang off profiles; agent_deposits, write_offs and
   // agent_settlements hang off agents (+ profiles via created_by);
   // advance_repayments hangs off advances.
-  { table: 'user_roles', orderBy: 'id' },
   { table: 'agent_deposits', orderBy: 'id' },
   { table: 'write_offs', orderBy: 'id' },
   { table: 'agent_settlements', orderBy: 'id' },

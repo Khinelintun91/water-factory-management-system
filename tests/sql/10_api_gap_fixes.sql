@@ -212,8 +212,6 @@ update auth.users
  where id = '88888888-8888-4888-8888-888888888888';
 insert into profiles (id, username, role) values
   ('88888888-8888-4888-8888-888888888888', 't_coowner', 'co_owner');
-insert into user_roles (profile_id, role) values
-  ('22222222-2222-4222-8222-222222222222', 'owner');
 
 select testkit.assert_true(
   to_regprocedure('public.change_own_pin(text,text)') is null,
@@ -277,7 +275,7 @@ reset role;
 select testkit.assert_true(
   (select extensions.crypt('123456', encrypted_password) = encrypted_password
      from auth.users where id = '22222222-2222-4222-8222-222222222222'),
-  'manager PIN unchanged, even with an extra owner grant');
+  'primary manager PIN unchanged (non-owner cannot reset)');
 select testkit.assert_true(
   (select extensions.crypt('918273', encrypted_password) = encrypted_password
      from auth.users where id = '33333333-3333-4333-8333-333333333333'),

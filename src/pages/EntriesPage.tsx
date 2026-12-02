@@ -111,15 +111,11 @@ const compactSelectCls =
   'min-h-[44px] rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm shadow-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/40 dark:border-neutral-700 dark:bg-neutral-900'
 
 export default function EntriesPage() {
-  const { profile, roles } = useAuth()
-  const canWrite =
-    roles.includes('owner') || roles.includes('manager') || roles.includes('staff')
-  const isAgent = !canWrite && (profile?.role === 'agent' || roles.includes('agent'))
-  // Rule A (migration 0045, enforced in RLS): owner/manager (effective
-  // roles; co_owner counts as manager) may edit/delete any row, staff
-  // only rows they created. The buttons mirror the DB rule so staff
-  // never see ပြင်/ဖျက် on another staff member's record.
-  const isOM = roles.includes('owner') || roles.includes('manager')
+  const { profile, isPrimaryOwner, isOM, isStaffPlus } = useAuth()
+  const canWrite = isStaffPlus
+  const isAgent = !canWrite && profile?.role === 'agent'
+  // Rule A (migration 0045, enforced in RLS): owner/manager (co_owner counts
+  // as manager) may edit/delete any row, staff only rows they created.
   const canEditRow = (r: EntryRow) => isOM || r.created_by === profile?.id
   const [agents, setAgents] = useState<Agent[]>([])
   const [directory, setDirectory] = useState<StaffDirectory | null>(null)
@@ -160,10 +156,10 @@ export default function EntriesPage() {
   const [notes, setNotes] = useState('')
   const [confirming, setConfirming] = useState(false)
   const [dupWarning, setDupWarning] = useState<string | null>(null)
-  // Owner-only backdating: only the owner sees a date field and may file an
-  // entry for a past day (the DB insert guard carries the same exception).
+  // Owner-only backdating: only the primary owner sees a date field and may
+  // file an entry for a past day (the DB insert guard carries the same exception).
   // Every other role's entries are always dated today, exactly as before.
-  const isOwner = profile?.role === 'owner'
+  const isOwner = isPrimaryOwner
   const [entryDate, setEntryDate] = useState(todayYangon())
 
   // Offline queue (lib/offlineQueue): entries saved while unreachable.
