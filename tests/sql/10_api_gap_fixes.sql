@@ -168,8 +168,10 @@ select testkit.assert_true(
      from agents where id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
   'active and name still change in a locked month');
 
-delete from month_locks
- where month = date_trunc('month', (now() at time zone 'Asia/Yangon')::date)::date;
+select unlock_month(
+  date_trunc('month', (now() at time zone 'Asia/Yangon')::date)::date,
+  'test unlock'
+);
 update agents set default_unit_price = 480
  where id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 select testkit.assert_true(
@@ -223,10 +225,10 @@ select testkit.assert_error('pin_must_be_4_to_12_digits',
   $$select admin_reset_pin('33333333-3333-4333-8333-333333333333', '12')$$);
 select testkit.assert_error('pin_must_be_4_to_12_digits',
   $$select admin_reset_pin('33333333-3333-4333-8333-333333333333', '12ab')$$);
-select testkit.assert_error('pin_must_be_6_to_12_digits',
+select testkit.assert_error('pin_must_be_8_to_12_digits',
   $$select admin_reset_pin('11111111-1111-4111-8111-111111111111', '12345')$$);
 select admin_reset_pin('33333333-3333-4333-8333-333333333333', '918273');
-select admin_reset_pin('11111111-1111-4111-8111-111111111111', '91827364');
+select admin_reset_pin('11111111-1111-4111-8111-111111111111', '91827364', '123456');
 
 reset role;
 select testkit.assert_true(
@@ -511,7 +513,7 @@ select testkit.assert_true(
       'public.hard_delete_agent(uuid)',
       'public.pay_month(uuid,text)',
       'public.admin_create_user(text,text,text,uuid,text)',
-      'public.admin_reset_pin(uuid,text)'
+      'public.admin_reset_pin(uuid,text,text)'
     ]) as s
   ),
   '25 definer functions: authenticated kept, PUBLIC revoked');
@@ -523,7 +525,7 @@ select testkit.assert_true(
   and has_function_privilege('anon', 'public.log_login_attempt(text,boolean,text)', 'EXECUTE')
   and not has_function_privilege('anon', 'public.clear_login_failures()', 'EXECUTE')
   and not has_function_privilege('anon', 'public.admin_create_user(text,text,text,uuid,text)', 'EXECUTE')
-  and not has_function_privilege('anon', 'public.admin_reset_pin(uuid,text)', 'EXECUTE')
+  and not has_function_privilege('anon', 'public.admin_reset_pin(uuid,text,text)', 'EXECUTE')
   and not has_function_privilege('anon', 'public.finalize_closeout(uuid,integer,integer,text)', 'EXECUTE')
   and not has_function_privilege('anon', 'public.hard_delete_agent(uuid)', 'EXECUTE')
   and not has_function_privilege('anon', 'public.pay_month(uuid,text)', 'EXECUTE')

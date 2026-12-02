@@ -337,9 +337,9 @@ select testkit.assert_error('duplicate key value violates unique constraint "pro
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"11111111-1111-4111-8111-111111111111"}', true);
 
--- admin_create_user rejects creating a 2nd owner with a valid 6-digit PIN.
+-- admin_create_user rejects creating a 2nd owner with a valid 8-digit PIN.
 select testkit.assert_error('single_owner_only',
-  $$select admin_create_user('t_own2', '123456', 'owner', null, 'Second Owner')$$);
+  $$select admin_create_user('t_own2', '12345678', 'owner', null, 'Second Owner')$$);
 
 -- profiles column guard: username, role, linked agent_id all rejected for client owner.
 select testkit.assert_error('profile_username_immutable',
@@ -389,12 +389,17 @@ rollback;
 reset role;
 
 -- =========================================================================
--- 6. OA-3 subset: admin_reset_pin deletes target auth.sessions on non-self
---    reset and preserves caller's auth.sessions on self-reset.
+-- 6. OA-3: admin_reset_pin deletes target auth.sessions on non-self reset,
+--    and (since 0059) requires current PIN + deletes ALL caller sessions on
+--    self-reset.
 -- =========================================================================
 
 begin;
--- Seed sessions for owner (1111...) and staff (3333...).
+-- Seed known bcrypt hash for owner (fixture leaves encrypted_password NULL)
+-- and sessions for owner (1111...) and staff (3333...).
+update auth.users
+   set encrypted_password = extensions.crypt('123456', extensions.gen_salt('bf'))
+ where id = '11111111-1111-4111-8111-111111111111';
 insert into auth.sessions (user_id) values
   ('11111111-1111-4111-8111-111111111111'),
   ('33333333-3333-4333-8333-333333333333'),
@@ -411,14 +416,14 @@ select testkit.assert_true(
   and (select count(*) from auth.sessions where user_id = '11111111-1111-4111-8111-111111111111') = 1,
   'OA-3 subset: non-self admin_reset_pin deletes target auth.sessions only');
 
--- Self-reset preserves caller's session.
+-- Self-reset (3-arg with current PIN) deletes ALL caller sessions (0059).
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"11111111-1111-4111-8111-111111111111"}', true);
-select admin_reset_pin('11111111-1111-4111-8111-111111111111', '87654321');
+select admin_reset_pin('11111111-1111-4111-8111-111111111111', '87654321', '123456');
 reset role;
 select testkit.assert_true(
-  (select count(*) from auth.sessions where user_id = '11111111-1111-4111-8111-111111111111') = 1,
-  'OA-3 subset: self admin_reset_pin preserves caller auth.sessions');
+  (select count(*) from auth.sessions where user_id = '11111111-1111-4111-8111-111111111111') = 0,
+  'OA-3 (0059): self admin_reset_pin deletes ALL caller auth.sessions');
 
 rollback;
 reset role;
