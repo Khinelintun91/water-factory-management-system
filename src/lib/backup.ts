@@ -125,25 +125,30 @@ export async function exportBackup(): Promise<{ filename: string; rowCounts: Rec
   return { filename, rowCounts }
 }
 
-export async function getLastBackupAt(): Promise<string | null> {
-  const { data } = await supabase
+export type LastBackupResult =
+  | { ok: true; value: string | null }
+  | { ok: false; error: string }
+
+export async function getLastBackupAt(): Promise<LastBackupResult> {
+  const { data, error } = await supabase
     .from('app_settings')
     .select('value')
     .eq('key', 'last_backup_at')
     .maybeSingle()
+  if (error) return { ok: false, error: error.message }
   const v = (data as { value: unknown } | null)?.value
-  if (typeof v !== 'string') return null
+  if (typeof v !== 'string') return { ok: true, value: null }
   // Tolerate values double-encoded by an older build (a JSON string
   // containing a quoted ISO string).
   if (v.startsWith('"')) {
     try {
       const parsed: unknown = JSON.parse(v)
-      return typeof parsed === 'string' ? parsed : v
+      return { ok: true, value: typeof parsed === 'string' ? parsed : v }
     } catch {
-      return v
+      return { ok: true, value: v }
     }
   }
-  return v
+  return { ok: true, value: v }
 }
 
 /** Backup is overdue when none exists or the last one is 7+ days old. */

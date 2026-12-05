@@ -1544,4 +1544,23 @@ export const EN: Record<string, string> = {
   "မှတ်တမ်း ထည့်သွင်းသူကို ပြောင်းလဲ၍ မရပါ": "Record creator cannot be changed",
   "မှတ်တမ်း ပြင်ဆင်ရာတွင် ရက်စွဲ/လ ကို ပြောင်းလဲ၍ မရပါ": "Record date/month cannot be changed during an edit",
   "မှတ်တမ်း ပြင်ဆင်ရာတွင် သက်ဆိုင်သူကို ပြောင်းလဲ၍ မရပါ": "Record target person/agent cannot be changed during an edit",
+
+  // Home UI Pack B — received_by attribution, handover badges, ဗူး spelling,
+  // error/retry states, and bottle-only trips sub-caption.
+  "ဒီနေ့ ကြွေးကျန်": "Unpaid today",
+  "လို": "Short",
+  "ပို": "Over",
+  "ငွေလွှဲအပ် →": "Cash handover →",
+  "ပို့ဗူး စုစုပေါင်း": "Total bottles delivered",
+  "ဗူးခွံပြန် စုစုပေါင်း": "Total empties returned",
+  "ယနေ့ ပို့ဗူး": "Delivered today",
+  "ယနေ့ ဗူးခွံပြန်": "Empties returned today",
+  "ထပ်ယူနိုင်သောဗူး": "Bottles I can still take",
+  "ပြန်စမ်းပါ": "Retry",
+  "Backup အချိန် ဖတ်လို့မရပါ —": "Could not load backup time —",
+  "ပိတ်ထားသော လစာရင်း ဖတ်လို့မရပါ —": "Could not load locked months —",
+  "ဗူးလက်ကျန်စာရင်း ဖတ်လို့မရပါ": "Could not load bottle stock summary",
+  "ဗူးလက်ကျန်စာရင်း ဖတ်လို့မရပါ —": "Could not load bottle stock summary —",
+  "ဗူးလက်ကျန်စာရင်း အသစ်မတင်နိုင်ပါ —": "Could not refresh bottle stock summary —",
+  "ခရီး": "trips",
 };
