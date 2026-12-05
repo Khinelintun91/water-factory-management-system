@@ -326,7 +326,7 @@ export default function CloseoutPage() {
       <div className="space-y-4 lg:space-y-6">
         <PageHeader
           title={`စာရင်းပိတ်ခြင်း — ${agent.name}`}
-          subtitle="ဘူးရေတွက်၊ ကြွေးရှင်းပြီး အပေါင် ပြန်အမ်း၍ စာရင်းပိတ်ရန်"
+          subtitle="ဗူးရေတွက်၊ ကြွေးရှင်းပြီး အပေါင် ပြန်အမ်း၍ စာရင်းပိတ်ရန်"
         />
         <Banner tone="brand">✅ စာရင်းပိတ်ပြီးပါပြီ</Banner>
         {s && <SettlementSummary s={s} />}
@@ -349,7 +349,7 @@ export default function CloseoutPage() {
   const steps: { num: string; label: string; state: StepState }[] = [
     {
       num: '၁',
-      label: 'ဘူးရေတွက်',
+      label: 'ဗူးရေတွက်',
       state: returnedValid ? 'done' : 'current',
     },
     {
@@ -370,13 +370,13 @@ export default function CloseoutPage() {
   ]
 
   const previewRows: [string, string][] = [
-    ['အပေါင်ဘူး စုစုပေါင်း', `${depBottles.toLocaleString('en-US')} ဗူး (ပျမ်းမျှ ${formatMMK(Math.round(preview.avg))}/ဗူး)`],
-    ['ပျောက်ဘူး', `${preview.missing.toLocaleString('en-US')} ဗူး`],
+    ['အပေါင်ဗူး စုစုပေါင်း', `${depBottles.toLocaleString('en-US')} ဗူး (ပျမ်းမျှ ${formatMMK(Math.round(preview.avg))}/ဗူး)`],
+    ['ပျောက်ဗူး', `${preview.missing.toLocaleString('en-US')} ဗူး`],
     ['မူလတန်ဖိုးဖြင့် ပြန်အမ်း', formatMMK(Math.round(preview.origRet))],
     ['ယနေ့ဈေးဖြင့် ပြန်အမ်း', formatMMK(Math.round(preview.currRet))],
     ['ပြန်အမ်းငွေ (ပိုများရာ)', formatMMK(preview.refund)],
     ['ဈေးကွာ', `${formatMMK(preview.priceDiff)} (${PRICE_DIFF_KIND_LABELS[preview.kind]})`],
-    ['ပျောက်ဘူး ကောက်ငွေ', formatMMK(preview.forfeiture)],
+    ['ပျောက်ဗူး ကောက်ငွေ', formatMMK(preview.forfeiture)],
     ['အမှန် ပြန်အမ်းငွေ', formatMMK(preview.netRefund)],
     ['ကိုယ်စားလှယ် ပေးရန်ကျန်', formatMMK(preview.agentOwes)],
   ]
@@ -393,7 +393,7 @@ export default function CloseoutPage() {
         <div className="mt-1.5">
           <PageHeader
             title={`စာရင်းပိတ်ခြင်း — ${agent.name}`}
-            subtitle="ဘူးရေတွက်၊ ကြွေးရှင်းပြီး အပေါင် ပြန်အမ်း၍ စာရင်းပိတ်ရန်"
+            subtitle="ဗူးရေတွက်၊ ကြွေးရှင်းပြီး အပေါင် ပြန်အမ်း၍ စာရင်းပိတ်ရန်"
           />
         </div>
       </div>
@@ -407,12 +407,12 @@ export default function CloseoutPage() {
       <StepProgress steps={steps} />
 
       <Card className="space-y-3">
-        <StepHeading num="၁" title="အဆင့် ၁ — ဘူးရေတွက်" />
+        <StepHeading num="၁" title="အဆင့် ၁ — ဗူးရေတွက်" />
         <div className="rounded-xl bg-brand-50 px-3.5 py-2.5 text-sm dark:bg-brand-950/40">
-          ကိုင်ထားဘူး:{' '}
+          ကိုင်ထားဗူး:{' '}
           <span className="font-bold tabular-nums">{held.toLocaleString('en-US')} ဗူး</span>
         </div>
-        <Field label={`ပြန်အပ်ဘူး (၀ မှ ${held.toLocaleString('en-US')} အတွင်း)`}>
+        <Field label={`ပြန်အပ်ဗူး (၀ မှ ${held.toLocaleString('en-US')} အတွင်း)`}>
           <input
             value={formatMoneyInput(returned)}
             onChange={(e) => setReturned(parseMoneyDigits(e.target.value))}
@@ -421,10 +421,10 @@ export default function CloseoutPage() {
           />
         </Field>
         {returned !== '' && !returnedValid && (
-          <p className="text-sm text-red-600">ပြန်အပ်ဘူး အရေအတွက် မမှန်ပါ</p>
+          <p className="text-sm text-red-600">ပြန်အပ်ဗူး အရေအတွက် မမှန်ပါ</p>
         )}
         <p className="text-sm text-stone-500 dark:text-neutral-400">
-          ပျောက်ဘူး: {preview.missing.toLocaleString('en-US')} ဗူး
+          ပျောက်ဗူး: {preview.missing.toLocaleString('en-US')} ဗူး
         </p>
       </Card>
 

@@ -16,6 +16,7 @@ export interface DayEntryInput {
 
 export interface DayPaymentInput {
   amount: number
+  method?: string | null
   created_by: string | null
   received_by: string | null
 }
@@ -36,6 +37,10 @@ export interface DayTotals {
   sales: number
   entryCash: number
   payments: number
+  /** Portion of agent_payments with method === 'cash' (or unset). */
+  paymentCash: number
+  /** Portion of agent_payments with non-cash method (KBZPay/WavePay/Bank). */
+  paymentDigital: number
   netCash: number
 }
 
@@ -72,7 +77,8 @@ export interface EmpSummaryRow {
 
 /**
  * Compute daily totals for the Dashboard StatCards, separating delivery trips
- * (delivered_qty > 0) from bottle-only pickups (delivered_qty === 0 && returned_qty > 0).
+ * (delivered_qty > 0) from bottle-only pickups (delivered_qty === 0 && returned_qty > 0),
+ * and splitting agent_payments into cash vs digital (KBZPay/WavePay/Bank).
  */
 export function summarizeDayTotals(
   entries: readonly DayEntryInput[],
@@ -95,8 +101,14 @@ export function summarizeDayTotals(
   }
 
   let payTotal = 0
+  let paymentCash = 0
+  let paymentDigital = 0
   for (const p of payments) {
-    payTotal += Number(p.amount)
+    const amt = Number(p.amount)
+    payTotal += amt
+    const m = (p.method ?? 'cash').trim().toLowerCase()
+    if (m === '' || m === 'cash') paymentCash += amt
+    else paymentDigital += amt
   }
 
   return {
@@ -107,6 +119,8 @@ export function summarizeDayTotals(
     sales,
     entryCash,
     payments: payTotal,
+    paymentCash,
+    paymentDigital,
     netCash: entryCash + payTotal,
   }
 }

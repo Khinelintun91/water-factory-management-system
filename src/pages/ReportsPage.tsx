@@ -605,7 +605,7 @@ export default function ReportsPage() {
         'အကျဉ်းချုပ်',
       )
       const perAgentRows: (string | number)[][] = [
-        ['အမည်', 'ကျသင့်ငွေ', 'ကောက်ခံရငွေ', 'လျော်ကြေး/စွန့်ပစ်', 'ကြွေးကျန်', 'လက်ထဲ ဘူး', 'အပေါင်'],
+        ['အမည်', 'ကျသင့်ငွေ', 'ကောက်ခံရငွေ', 'လျော်ကြေး/စွန့်ပစ်', 'ကြွေးကျန်', 'လက်ထဲ ဗူး', 'အပေါင်'],
         ...report.perAgent.map((a) => [
           a.name,
           a.sales,
@@ -883,7 +883,7 @@ export default function ReportsPage() {
                     <th className="py-2 pr-2 text-right font-medium">ကောက်ခံရငွေ</th>
                     <th className="py-2 pr-2 text-right font-medium">လျော်ကြေး</th>
                     <th className="py-2 pr-2 text-right font-medium">ကြွေးကျန်</th>
-                    <th className="py-2 pr-2 text-right font-medium">လက်ထဲ ဘူး</th>
+                    <th className="py-2 pr-2 text-right font-medium">လက်ထဲ ဗူး</th>
                     <th className="py-2 text-right font-medium">အပေါင်</th>
                   </tr>
                 </thead>
@@ -931,7 +931,7 @@ export default function ReportsPage() {
                 <thead>
                   <tr className="border-b border-stone-200 text-left text-stone-500 dark:border-neutral-800 dark:text-neutral-400">
                     <th className="py-2 pr-2 font-medium">ဝန်ထမ်း</th>
-                    <th className="py-2 pr-2 text-right font-medium">ပို့ဘူး</th>
+                    <th className="py-2 pr-2 text-right font-medium">ပို့ဗူး</th>
                     <th className="py-2 pr-2 text-right font-medium">ကောက်ငွေ</th>
                     <th className="py-2 pr-2 text-right font-medium">ကြွေးကောက်ငွေ</th>
                     <th className="py-2 text-right font-medium">စုစုပေါင်း</th>

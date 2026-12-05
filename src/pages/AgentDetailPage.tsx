@@ -42,14 +42,14 @@ type PaymentFull = AgentPayment & { kind: 'regular' | 'old_debt' | null }
 export function SettlementSummary({ s }: { s: AgentSettlement }) {
   const rows: [string, string][] = [
     ['စာရင်းပိတ်ရက်', s.settle_date],
-    ['ကိုင်ထားဘူး', `${s.held_bottles.toLocaleString('en-US')} ဗူး`],
-    ['ပြန်အပ်ဘူး', `${s.returned_bottles.toLocaleString('en-US')} ဗူး`],
-    ['ပျောက်ဘူး', `${s.missing_bottles.toLocaleString('en-US')} ဗူး`],
+    ['ကိုင်ထားဗူး', `${s.held_bottles.toLocaleString('en-US')} ဗူး`],
+    ['ပြန်အပ်ဗူး', `${s.returned_bottles.toLocaleString('en-US')} ဗူး`],
+    ['ပျောက်ဗူး', `${s.missing_bottles.toLocaleString('en-US')} ဗူး`],
     ['ယနေ့ ပေါက်ဈေး', `${formatMMK(s.current_price)}/ဗူး`],
     ['မူလ အပေါင် စုစုပေါင်း', formatMMK(s.deposit_original)],
     ['ပြန်အမ်းငွေ', formatMMK(s.refund_amount)],
     ['ဈေးကွာ', `${formatMMK(s.price_diff)} (${PRICE_DIFF_KIND_LABELS[s.price_diff_kind]})`],
-    ['ပျောက်ဘူး ကောက်ငွေ', formatMMK(s.forfeiture_income)],
+    ['ပျောက်ဗူး ကောက်ငွေ', formatMMK(s.forfeiture_income)],
     ['အမှန် ပြန်အမ်းငွေ', formatMMK(s.net_refund)],
     ['ကိုယ်စားလှယ် ပေးရန်ကျန်', formatMMK(s.agent_owes)],
   ]
@@ -363,12 +363,12 @@ export default function AgentDetailPage() {
     // A closed agent's bottle position was consumed by the settlement (its
     // held/returned figures live in the settlement summary below), so the
     // live held / can-deliver figures no longer apply.
-    { label: 'ကိုင်ထားဘူး', value: closed ? '0 ဗူး' : `${stats.held.toLocaleString('en-US')} ဗူး` },
-    { label: 'အပေါင်ဘူး', value: `${stats.depBottles.toLocaleString('en-US')} ဗူး (${formatMMK(stats.depAmount)})` },
+    { label: 'ကိုင်ထားဗူး', value: closed ? '0 ဗူး' : `${stats.held.toLocaleString('en-US')} ဗူး` },
+    { label: 'အပေါင်ဗူး', value: `${stats.depBottles.toLocaleString('en-US')} ဗူး (${formatMMK(stats.depAmount)})` },
     { label: 'စုစုပေါင်း ကျသင့်ငွေ', value: formatMMK(stats.sales) },
     { label: 'ကောက်ခံပြီး', value: formatMMK(stats.collected) },
     { label: outstanding < 0 ? 'ပိုပေးထားငွေ' : 'ရရန်ကျန်', value: formatMMK(Math.abs(outstanding)), tone: outstanding > 0 ? 'danger' : undefined },
-    { label: 'ဆက်ပို့နိုင်ဘူး', value: closed ? 'စာရင်းပိတ်ပြီး' : canDeliver },
+    { label: 'ဆက်ပို့နိုင်ဗူး', value: closed ? 'စာရင်းပိတ်ပြီး' : canDeliver },
   ]
 
   const listItemCls = 'p-3.5'
@@ -556,7 +556,7 @@ export default function AgentDetailPage() {
                   className={inputCls}
                 />
               </Field>
-              <Field label="ဘူး">
+              <Field label="ဗူး">
                 <input
                   value={formatMoneyInput(depBottles)}
                   onChange={(e) => setDepBottles(parseMoneyDigits(e.target.value))}
