@@ -17,6 +17,17 @@ import {
   type EmpHandoverStatus,
 } from '../lib/homeDashboard'
 import {
+  deriveBottleStockPill,
+  homeSubtitleForDate,
+  parseHomeAttentionCounts,
+  type HomeAttentionCounts,
+} from '../lib/homeAttention'
+import {
+  parseMonitorRows,
+  summarizeMonitorCounts,
+  summarizeSilenceAlerts,
+} from '../lib/agentMonitor'
+import {
   formatMMK,
   personName,
   todayYangon,
@@ -33,6 +44,7 @@ import { fmtDateTime12 } from '../lib/types'
 import { fetchStaffDirectory, receiverName } from '../lib/staffDirectory'
 import { FACE_TIERS, type FaceTier } from '../lib/cardFace'
 import { NavIcon } from '../components/icons'
+import HomeAttentionStrip from '../components/HomeAttentionStrip'
 import MonthLockCard from '../components/MonthLockCard'
 import {
   Card,
@@ -47,10 +59,17 @@ import {
   inputCls,
 } from '../components/ui'
 
-function BackupCard() {
-  const [last, setLast] = useState<string | null>(null)
-  const [lastStatus, setLastStatus] = useState<'loading' | 'ready' | 'error'>('loading')
-  const [lastError, setLastError] = useState<string | null>(null)
+function BackupCard({
+  last,
+  lastStatus,
+  lastError,
+  onReload,
+}: {
+  last: string | null
+  lastStatus: 'loading' | 'ready' | 'error'
+  lastError: string | null
+  onReload: () => Promise<void>
+}) {
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
   const [bkMonth, setBkMonth] = useState(() => todayYangon().slice(0, 7))
@@ -69,30 +88,13 @@ function BackupCard() {
     setBkBusy(false)
   }
 
-  const load = useCallback(async () => {
-    setLastStatus('loading')
-    setLastError(null)
-    const res = await getLastBackupAt()
-    if (!res.ok) {
-      setLastStatus('error')
-      setLastError(friendlyError(res.error))
-      return
-    }
-    setLast(res.value)
-    setLastStatus('ready')
-  }, [])
-
-  useEffect(() => {
-    load()
-  }, [load])
-
   async function onExport() {
     setBusy(true)
     setMsg(null)
     try {
       const { filename } = await exportBackup()
       setMsg(`${filename} ကို ဒေါင်းလုပ် လုပ်ပြီးပါပြီ — ဖုန်း + Google Drive၊ ၂ နေရာ သိမ်းထားပါ`)
-      await load()
+      await onReload()
     } catch (e) {
       setMsg(e instanceof Error ? friendlyError(e) : 'Export မအောင်မြင်ပါ')
     }
@@ -102,61 +104,63 @@ function BackupCard() {
   const overdue = lastStatus === 'ready' && isBackupOverdue(last)
 
   return (
-    <Card tone={overdue ? 'amber' : 'default'}>
-      <CardTitle>ဒေတာ Backup</CardTitle>
-      {lastStatus === 'error' ? (
-        <div
-          className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50/70 px-3 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300"
-          role="alert"
-        >
-          <span>Backup အချိန် ဖတ်လို့မရပါ — {lastError ?? 'ပြန်စမ်းပါ'}</span>
-          <SecondaryButton size="sm" onClick={() => void load()}>
-            ပြန်စမ်းပါ
-          </SecondaryButton>
-        </div>
-      ) : (
-        <>
-          <p className="mt-1 text-sm opacity-80">
-            နောက်ဆုံး backup:{' '}
-            {lastStatus === 'loading'
-              ? 'စစ်ဆေးနေပါတယ်…'
-              : last
-                ? fmtDateTime12(last)
-                : 'တစ်ခါမှ မလုပ်ရသေးပါ'}
-          </p>
-          {overdue && (
-            <p className="mt-1 text-sm font-medium text-amber-700 dark:text-amber-300">
-              ⚠️ Backup လုပ်ရန် ကျန်နေပါတယ် — တစ်ပတ်မှာ တစ်ကြိမ်တော့ လုပ်ပေးပါ
+    <div id="backup-card" className="scroll-mt-4">
+      <Card tone={overdue ? 'amber' : 'default'}>
+        <CardTitle>ဒေတာ Backup</CardTitle>
+        {lastStatus === 'error' ? (
+          <div
+            className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50/70 px-3 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300"
+            role="alert"
+          >
+            <span>Backup အချိန် ဖတ်လို့မရပါ — {lastError ?? 'ပြန်စမ်းပါ'}</span>
+            <SecondaryButton size="sm" onClick={() => void onReload()}>
+              ပြန်စမ်းပါ
+            </SecondaryButton>
+          </div>
+        ) : (
+          <>
+            <p className="mt-1 text-sm opacity-80">
+              နောက်ဆုံး backup:{' '}
+              {lastStatus === 'loading'
+                ? 'စစ်ဆေးနေပါတယ်…'
+                : last
+                  ? fmtDateTime12(last)
+                  : 'တစ်ခါမှ မလုပ်ရသေးပါ'}
             </p>
-          )}
-        </>
-      )}
-      <PrimaryButton onClick={onExport} disabled={busy} className="mt-3 w-full">
-        {busy ? 'ထုတ်နေပါတယ်…' : '⬇ Backup ဒေါင်းလုပ်'}
-      </PrimaryButton>
-      <p className="mt-2 text-xs opacity-70">
-        မှတ်တမ်း များရင် ထုတ်တာ ၂–၃ မိနစ် ကြာနိုင်ပါတယ် — ပြီးတဲ့ထိ စောင့်ပေးပါ၊ စာမျက်နှာ မပိတ်ပါနဲ့။
-      </p>
-      <div className="mt-4 border-t border-stone-200/80 pt-3 dark:border-neutral-800">
-        <p className="text-sm font-medium">လစဉ် မှတ်တမ်း ထုတ်ရန် (စာရင်းကိုင် အတွက်)</p>
-        <div className="mt-2 flex gap-2">
-          <input
-            type="month"
-            value={bkMonth}
-            max={todayYangon().slice(0, 7)}
-            onChange={(e) => setBkMonth(e.target.value)}
-            className={`${inputCls} min-w-0 flex-1`}
-          />
-          <SecondaryButton size="sm" onClick={() => onMonthly('xlsx')} disabled={bkBusy}>
-            Excel
-          </SecondaryButton>
-          <SecondaryButton size="sm" onClick={() => onMonthly('csv')} disabled={bkBusy}>
-            CSV
-          </SecondaryButton>
+            {overdue && (
+              <p className="mt-1 text-sm font-medium text-amber-700 dark:text-amber-300">
+                ⚠️ Backup လုပ်ရန် ကျန်နေပါတယ် — တစ်ပတ်မှာ တစ်ကြိမ်တော့ လုပ်ပေးပါ
+              </p>
+            )}
+          </>
+        )}
+        <PrimaryButton onClick={onExport} disabled={busy} className="mt-3 w-full">
+          {busy ? 'ထုတ်နေပါတယ်…' : '⬇ Backup ဒေါင်းလုပ်'}
+        </PrimaryButton>
+        <p className="mt-2 text-xs opacity-70">
+          မှတ်တမ်း များရင် ထုတ်တာ ၂–၃ မိနစ် ကြာနိုင်ပါတယ် — ပြီးတဲ့ထိ စောင့်ပေးပါ၊ စာမျက်နှာ မပိတ်ပါနဲ့။
+        </p>
+        <div className="mt-4 border-t border-stone-200/80 pt-3 dark:border-neutral-800">
+          <p className="text-sm font-medium">လစဉ် မှတ်တမ်း ထုတ်ရန် (စာရင်းကိုင် အတွက်)</p>
+          <div className="mt-2 flex gap-2">
+            <input
+              type="month"
+              value={bkMonth}
+              max={todayYangon().slice(0, 7)}
+              onChange={(e) => setBkMonth(e.target.value)}
+              className={`${inputCls} min-w-0 flex-1`}
+            />
+            <SecondaryButton size="sm" onClick={() => onMonthly('xlsx')} disabled={bkBusy}>
+              Excel
+            </SecondaryButton>
+            <SecondaryButton size="sm" onClick={() => onMonthly('csv')} disabled={bkBusy}>
+              CSV
+            </SecondaryButton>
+          </div>
         </div>
-      </div>
-      {msg && <p className="mt-2 text-sm">{msg}</p>}
-    </Card>
+        {msg && <p className="mt-2 text-sm">{msg}</p>}
+      </Card>
+    </div>
   )
 }
 
@@ -255,7 +259,13 @@ async function fetchDay<T>(table: string, columns: string, dateCol: string, date
   return out
 }
 
-function Dashboard() {
+function Dashboard({
+  attention,
+  onDateChange,
+}: {
+  attention: HomeAttentionCounts | null
+  onDateChange: (nextDate: string) => void
+}) {
   const { isStaffPlus, isOM } = useAuth()
   const [date, setDate] = useState(todayYangon())
   const [followingToday, setFollowingToday] = useState(true)
@@ -275,6 +285,10 @@ function Dashboard() {
   // fetching it and hide the expense/net-cash tiles instead of showing "0 ကျပ်".
   const canSeeExpenses = isOM
 
+  useEffect(() => {
+    onDateChange(date)
+  }, [date, onDateChange])
+
   const load = useCallback(async (d: string) => {
     try {
       const [en, pm, ex, ho, profs, staffDir] = await Promise.all([
@@ -286,7 +300,7 @@ function Dashboard() {
         ),
         fetchDay<DayPaymentInput>(
           'agent_payments',
-          'amount, created_by, received_by',
+          'amount, method, created_by, received_by',
           'payment_date',
           d,
         ),
@@ -438,6 +452,15 @@ function Dashboard() {
   const dateInputCls =
     'min-h-[44px] rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm shadow-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/40 dark:border-neutral-700 dark:bg-neutral-900'
 
+  const tileLinkCls =
+    'block min-h-[44px] h-full rounded-2xl transition active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500'
+  const interactiveCardCls = 'h-full hover:border-brand-400 dark:hover:border-brand-700'
+
+  const paymentSplitSub =
+    figs.payments > 0
+      ? `ငွေသား ${formatMMK(figs.paymentCash)} · ဒစ်ဂျစ်တယ် ${formatMMK(figs.paymentDigital)}`
+      : undefined
+
   const initialLoadFailed = !loading && !hasLoaded && msg !== null
 
   return (
@@ -492,12 +515,96 @@ function Dashboard() {
                 </SecondaryButton>
               </div>
             )}
-            <div className="mt-3 grid grid-cols-2 gap-2.5 md:grid-cols-3 lg:grid-cols-4">
+
+            <h3 className="mt-3 text-xs font-bold tracking-wide text-stone-500 dark:text-neutral-400">
+              ငွေ
+            </h3>
+            {isOM ? (
+              <div className="mt-1.5 grid grid-cols-2 gap-2.5 md:grid-cols-3">
+                <StatCard label="ကျသင့်ငွေ" value={<AnimMoney value={figs.sales} />} />
+                <StatCard
+                  label="လက်ခံငွေ စုစုပေါင်း"
+                  tone="brand"
+                  value={<AnimMoney value={netCash} />}
+                  sub={
+                    figs.entryCash > 0 ? `ပို့ချိန် ${formatMMK(figs.entryCash)}` : undefined
+                  }
+                />
+                <Link to="/payments" className={tileLinkCls}>
+                  <StatCard
+                    label="ကြွေးကောက်ငွေ →"
+                    value={<AnimMoney value={figs.payments} />}
+                    sub={paymentSplitSub}
+                    className={interactiveCardCls}
+                  />
+                </Link>
+                <Link to="/expenses" className={tileLinkCls}>
+                  <StatCard
+                    label="အသုံးစရိတ် →"
+                    value={<AnimMoney value={expenseTotal} />}
+                    className={interactiveCardCls}
+                  />
+                </Link>
+                <StatCard
+                  label="အသားတင် ငွေ"
+                  tone={netCashAfterExpenses < 0 ? 'danger' : 'brand'}
+                  value={<AnimMoney value={netCashAfterExpenses} />}
+                />
+                <Link to="/collections" className={tileLinkCls}>
+                  <StatCard
+                    label="စုစုပေါင်း ရရန်ကျန်ငွေ →"
+                    tone={attention && attention.total_receivable > 0 ? 'amber' : 'default'}
+                    value={attention ? <AnimMoney value={attention.total_receivable} /> : '—'}
+                    sub={
+                      attention && attention.overdue60_amount > 0
+                        ? `ရက် ၆၀ ကျော်: ${formatMMK(attention.overdue60_amount)}`
+                        : undefined
+                    }
+                    className={interactiveCardCls}
+                  />
+                </Link>
+              </div>
+            ) : (
+              <div className="mt-1.5 grid grid-cols-2 gap-2.5 md:grid-cols-4">
+                <StatCard label="ကျသင့်ငွေ" value={<AnimMoney value={figs.sales} />} />
+                <StatCard label="ပို့ချိန် လက်ခံငွေ" value={<AnimMoney value={figs.entryCash} />} />
+                <Link to="/payments" className={tileLinkCls}>
+                  <StatCard
+                    label="ကြွေးကောက်ငွေ →"
+                    value={<AnimMoney value={figs.payments} />}
+                    sub={paymentSplitSub}
+                    className={interactiveCardCls}
+                  />
+                </Link>
+                <StatCard
+                  label="လက်ခံငွေ စုစုပေါင်း"
+                  tone="brand"
+                  value={<AnimMoney value={netCash} />}
+                />
+              </div>
+            )}
+
+            <h3 className="mt-4 text-xs font-bold tracking-wide text-stone-500 dark:text-neutral-400">
+              ဗူး
+            </h3>
+            <div className="mt-1.5 grid grid-cols-2 gap-2.5">
+              <Link to="/entries" className={tileLinkCls}>
+                <StatCard
+                  label="ပို့ဗူး →"
+                  value={
+                    <>
+                      <AnimCount value={figs.out} /> ဗူး
+                    </>
+                  }
+                  sub={`ပို့ဆောင်မှု ${figs.trips.toLocaleString('en-US')} ခု`}
+                  className={interactiveCardCls}
+                />
+              </Link>
               <StatCard
-                label="ပို့ဆောင်မှု အရေအတွက်"
+                label="ဗူးခွံပြန်"
                 value={
                   <>
-                    <AnimCount value={figs.trips} /> ခု
+                    <AnimCount value={figs.in} /> ဗူး
                   </>
                 }
                 sub={
@@ -506,42 +613,8 @@ function Dashboard() {
                     : undefined
                 }
               />
-              <StatCard
-                label="ပို့ဗူး စုစုပေါင်း"
-                value={
-                  <>
-                    <AnimCount value={figs.out} /> ဗူး
-                  </>
-                }
-              />
-              <StatCard
-                label="ဗူးခွံပြန် စုစုပေါင်း"
-                value={
-                  <>
-                    <AnimCount value={figs.in} /> ဗူး
-                  </>
-                }
-              />
-              <StatCard label="ကျသင့်ငွေ" value={<AnimMoney value={figs.sales} />} />
-              <StatCard label="ပို့ချိန် လက်ခံငွေ" value={<AnimMoney value={figs.entryCash} />} />
-              <StatCard label="ကြွေးကောက်ငွေ" value={<AnimMoney value={figs.payments} />} />
-              <StatCard
-                label="လက်ခံငွေ စုစုပေါင်း"
-                tone="brand"
-                className="col-span-2 md:col-span-1"
-                value={<AnimMoney value={netCash} />}
-              />
-              {canSeeExpenses && (
-                <>
-                  <StatCard label="အသုံးစရိတ်" value={<AnimMoney value={expenseTotal} />} />
-                  <StatCard
-                    label="အသားတင် ငွေ"
-                    tone={netCashAfterExpenses < 0 ? 'danger' : 'brand'}
-                    value={<AnimMoney value={netCashAfterExpenses} />}
-                  />
-                </>
-              )}
             </div>
+
             {/* Narrow phones: one full-width row each, icon beside the
                 label, so the wording stays on one line. sm+ is wide
                 enough for the original two-column row. */}
@@ -1112,41 +1185,17 @@ function AgentHome() {
   )
 }
 
-function BottleStockSummaryCard() {
-  const [summary, setSummary] = useState<BottleStockSummary | null>(null)
-  const [loaded, setLoaded] = useState(false)
-  const [loadError, setLoadError] = useState<string | null>(null)
-
-  const load = useCallback(async () => {
-    const { data, error } = await supabase.rpc('bottle_stock_summary')
-    if (error) {
-      setLoadError(friendlyError(error))
-      setLoaded(true)
-      return
-    }
-    const row = Array.isArray(data)
-      ? (data[0] as BottleStockSummary | undefined)
-      : (data as BottleStockSummary | null)
-    if (row) {
-      setSummary(row)
-      setLoadError(null)
-    } else {
-      setLoadError('ဗူးလက်ကျန်စာရင်း ဖတ်လို့မရပါ')
-    }
-    setLoaded(true)
-  }, [])
-
-  useEffect(() => {
-    void load()
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') void load()
-    }
-    document.addEventListener('visibilitychange', onVisible)
-    return () => {
-      document.removeEventListener('visibilitychange', onVisible)
-    }
-  }, [load])
-
+function BottleStockSummaryCard({
+  summary,
+  loaded,
+  loadError,
+  onRetry,
+}: {
+  summary: BottleStockSummary | null
+  loaded: boolean
+  loadError: string | null
+  onRetry: () => void
+}) {
   if (!loaded) return null
 
   if (!summary) {
@@ -1159,14 +1208,14 @@ function BottleStockSummaryCard() {
           <NavIcon to="/inventory" className="h-4 w-4 shrink-0" />
           <span>ဗူးလက်ကျန်စာရင်း ဖတ်လို့မရပါ — {loadError ?? 'ပြန်စမ်းပါ'}</span>
         </span>
-        <SecondaryButton size="sm" onClick={() => void load()}>
+        <SecondaryButton size="sm" onClick={onRetry}>
           ပြန်စမ်းပါ
         </SecondaryButton>
       </div>
     )
   }
 
-  const needsAttention = !summary.initialized || summary.counts_stale || summary.open_discrepancy
+  const stockPill = deriveBottleStockPill(summary)
 
   return (
     <div className="space-y-1.5">
@@ -1174,15 +1223,20 @@ function BottleStockSummaryCard() {
         to="/inventory"
         className="block rounded-2xl border border-stone-200/90 bg-white px-4 py-3.5 shadow-card transition hover:border-brand-400 active:scale-[0.99] dark:border-neutral-800 dark:bg-neutral-900 dark:hover:border-brand-700"
       >
-        <div className="flex items-center justify-between gap-2">
-          <span className="flex items-center gap-2 text-sm font-semibold">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="flex flex-wrap items-center gap-2 text-sm font-semibold">
             <NavIcon to="/inventory" className="h-4 w-4 shrink-0 text-brand-700 dark:text-brand-300" />
             <span>ဗူးလက်ကျန်စာရင်း</span>
-            {needsAttention && (
+            {stockPill && (
               <span
-                className="inline-block h-2.5 w-2.5 rounded-full bg-amber-500"
-                aria-label="သတိပြုရန် ရှိသည်"
-              />
+                className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                  stockPill.tone === 'red'
+                    ? 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300'
+                    : 'bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200'
+                }`}
+              >
+                {stockPill.label}
+              </span>
             )}
           </span>
           <span className="text-xs font-medium text-brand-700 dark:text-brand-300">ကြည့်ရန် →</span>
@@ -1210,7 +1264,7 @@ function BottleStockSummaryCard() {
           <span>ဗူးလက်ကျန်စာရင်း အသစ်မတင်နိုင်ပါ — {loadError}</span>
           <button
             type="button"
-            onClick={() => void load()}
+            onClick={onRetry}
             className="font-semibold underline underline-offset-2"
           >
             ပြန်စမ်းပါ
@@ -1224,21 +1278,150 @@ function BottleStockSummaryCard() {
 export default function HomePage() {
   const { profile, isPrimaryOwner, isOM } = useAuth()
   const role = profile?.role
+  const [viewedDate, setViewedDate] = useState(todayYangon())
+
+  // Shared OM-only state — fetched ONCE on mount + visibilitychange (NEVER in 30s interval)
+  const [attention, setAttention] = useState<HomeAttentionCounts | null>(null)
+  const [attentionLoaded, setAttentionLoaded] = useState(false)
+  const [attentionError, setAttentionError] = useState<string | null>(null)
+
+  const [bottleStock, setBottleStock] = useState<BottleStockSummary | null>(null)
+  const [bottleStockLoaded, setBottleStockLoaded] = useState(false)
+  const [bottleStockError, setBottleStockError] = useState<string | null>(null)
+
+  const [monitor, setMonitor] = useState<{ red: number; urgentSilence: number } | null>(null)
+
+  // Shared primary-owner backup status (used by both HomeAttentionStrip and BackupCard)
+  const [lastBackup, setLastBackup] = useState<string | null>(null)
+  const [lastBackupStatus, setLastBackupStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [lastBackupError, setLastBackupError] = useState<string | null>(null)
+
+  const loadAttention = useCallback(async () => {
+    if (!isOM) return
+    const { data, error } = await supabase.rpc('home_attention_counts')
+    if (error) {
+      setAttentionError(friendlyError(error))
+      setAttentionLoaded(true)
+      return
+    }
+    const parsed = parseHomeAttentionCounts(data)
+    if (parsed) {
+      setAttention(parsed)
+      setAttentionError(null)
+    } else {
+      setAttentionError('အာရုံစိုက်ရန် စာရင်း ဖတ်လို့မရပါ')
+    }
+    setAttentionLoaded(true)
+  }, [isOM])
+
+  const loadBottleStock = useCallback(async () => {
+    if (!isOM) return
+    const { data, error } = await supabase.rpc('bottle_stock_summary')
+    if (error) {
+      setBottleStockError(friendlyError(error))
+      setBottleStockLoaded(true)
+      return
+    }
+    const row = Array.isArray(data)
+      ? (data[0] as BottleStockSummary | undefined)
+      : (data as BottleStockSummary | null)
+    if (row) {
+      setBottleStock(row)
+      setBottleStockError(null)
+    } else {
+      setBottleStockError('ဗူးလက်ကျန်စာရင်း ဖတ်လို့မရပါ')
+    }
+    setBottleStockLoaded(true)
+  }, [isOM])
+
+  const loadMonitor = useCallback(async () => {
+    if (!isOM) return
+    const { data, error } = await supabase.rpc('agent_bottle_monitor')
+    if (error) return
+    const rows = parseMonitorRows(data)
+    const counts = summarizeMonitorCounts(rows)
+    const silence = summarizeSilenceAlerts(rows)
+    setMonitor({ red: counts.red, urgentSilence: silence.urgent.length })
+  }, [isOM])
+
+  const loadLastBackup = useCallback(async () => {
+    if (!isPrimaryOwner) return
+    setLastBackupStatus('loading')
+    setLastBackupError(null)
+    const res = await getLastBackupAt()
+    if (!res.ok) {
+      setLastBackupStatus('error')
+      setLastBackupError(friendlyError(res.error))
+      return
+    }
+    setLastBackup(res.value)
+    setLastBackupStatus('ready')
+  }, [isPrimaryOwner])
+
+  useEffect(() => {
+    if (!isOM) return
+    void loadAttention()
+    void loadBottleStock()
+    void loadMonitor()
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void loadAttention()
+        void loadBottleStock()
+        void loadMonitor()
+      }
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [isOM, loadAttention, loadBottleStock, loadMonitor])
+
+  useEffect(() => {
+    if (!isPrimaryOwner) return
+    void loadLastBackup()
+  }, [isPrimaryOwner, loadLastBackup])
+
+  const backupOverdue =
+    isPrimaryOwner && lastBackupStatus === 'ready' && isBackupOverdue(lastBackup)
 
   return (
     <div className="space-y-4 lg:space-y-6">
       <PageHeader
         title="ပင်မ"
-        subtitle={
-          role === 'agent'
-            ? 'ယနေ့ ကျသင့်ငွေ၊ ပေးချေငွေနှင့် လုပ်ရန်အလုပ်များ'
-            : 'ယနေ့ ကျသင့်ငွေ၊ လက်ခံငွေနှင့် လုပ်ရန်အလုပ်များ'
-        }
+        subtitle={homeSubtitleForDate({
+          role,
+          viewedDate,
+          today: todayYangon(),
+        })}
       />
 
-      {isOM && <BottleStockSummaryCard />}
+      {isOM && (
+        <HomeAttentionStrip
+          counts={attention}
+          countsLoaded={attentionLoaded}
+          countsError={attentionError}
+          onRetryCounts={() => void loadAttention()}
+          bottleStock={bottleStock}
+          monitor={monitor}
+          isPrimaryOwner={isPrimaryOwner}
+          backupOverdue={backupOverdue}
+        />
+      )}
 
-      {role === 'agent' ? <AgentHome /> : <Dashboard />}
+      {isOM && (
+        <BottleStockSummaryCard
+          summary={bottleStock}
+          loaded={bottleStockLoaded}
+          loadError={bottleStockError}
+          onRetry={() => void loadBottleStock()}
+        />
+      )}
+
+      {role === 'agent' ? (
+        <AgentHome />
+      ) : (
+        <Dashboard attention={attention} onDateChange={setViewedDate} />
+      )}
 
       {/* Management tools: visually demoted below the daily summary.
           PIN changes are not here. Only the owner sets a PIN, from the
@@ -1247,7 +1430,14 @@ export default function HomePage() {
         <section className="space-y-3">
           <h2 className="px-0.5 text-base font-bold">စီမံခန့်ခွဲမှု</h2>
           <div className="grid items-start gap-4 lg:grid-cols-3">
-            {isPrimaryOwner && <BackupCard />}
+            {isPrimaryOwner && (
+              <BackupCard
+                last={lastBackup}
+                lastStatus={lastBackupStatus}
+                lastError={lastBackupError}
+                onReload={loadLastBackup}
+              />
+            )}
             <MonthLockCard collapsible />
           </div>
         </section>

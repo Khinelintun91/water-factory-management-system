@@ -31,8 +31,25 @@ describe('homeDashboard (Home UI Pack B)', () => {
         sales: 4800,
         entryCash: 3800,
         payments: 5000,
+        paymentCash: 5000,
+        paymentDigital: 0,
         netCash: 8800,
       })
+    })
+
+    it('splits agent_payments into paymentCash (cash/null) and paymentDigital (KBZPay/WavePay/bank)', () => {
+      const payments: DayPaymentInput[] = [
+        { amount: 20000, method: 'cash', created_by: 's1', received_by: 's1' },
+        { amount: 5000, method: null, created_by: 's1', received_by: 's1' },
+        { amount: 15000, method: 'KBZPay', created_by: 's2', received_by: 's2' },
+        { amount: 8000, method: 'WavePay', created_by: 's2', received_by: 's2' },
+        { amount: 12000, method: 'bank', created_by: 's2', received_by: 's2' },
+      ]
+      const totals = summarizeDayTotals([], payments)
+      expect(totals.payments).toBe(60000)
+      expect(totals.paymentCash).toBe(25000)
+      expect(totals.paymentDigital).toBe(35000)
+      expect(totals.netCash).toBe(60000)
     })
   })
 

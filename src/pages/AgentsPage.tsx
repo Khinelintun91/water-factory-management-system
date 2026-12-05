@@ -392,7 +392,7 @@ export default function AgentsPage() {
               {formatMMK(Math.abs(a.outstanding))}
             </span>
             <span className={`block text-xs ${tier.sub}`}>
-              ကိုင်ထားဘူး {a.held.toLocaleString('en-US')} ဗူး · အပေါင်ငွေ/ဗူး{' '}
+              ကိုင်ထားဗူး {a.held.toLocaleString('en-US')} ဗူး · အပေါင်ငွေ/ဗူး{' '}
               {formatMMK(a.deposit_per_bottle)}
             </span>
           </span>
@@ -436,7 +436,7 @@ export default function AgentsPage() {
               )}
               <div className="mt-3 grid grid-cols-3 gap-2">
                 <div className="rounded-xl bg-stone-50 p-2.5 dark:bg-neutral-800/70">
-                  <div className={miniLabel}>ကိုင်ထားဘူး</div>
+                  <div className={miniLabel}>ကိုင်ထားဗူး</div>
                   <div className={miniValue}>{a.held.toLocaleString('en-US')} ဗူး</div>
                 </div>
                 <div className="rounded-xl bg-stone-50 p-2.5 dark:bg-neutral-800/70">
@@ -485,7 +485,7 @@ export default function AgentsPage() {
 
   return (
     <div className="space-y-4 lg:space-y-6">
-      <PageHeader title="ကိုယ်စားလှယ်များ" subtitle="ကိုင်ထားဘူး၊ ရရန်ကျန်နှင့် အပေါင် အခြေအနေ" />
+      <PageHeader title="ကိုယ်စားလှယ်များ" subtitle="ကိုင်ထားဗူး၊ ရရန်ကျန်နှင့် အပေါင် အခြေအနေ" />
 
       {msg && (
         <p className="text-sm text-red-600" role="alert">
