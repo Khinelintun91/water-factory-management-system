@@ -226,3 +226,237 @@ export function buildEditDiff(fields: readonly EditDiffField[]): EditDiffLine[] 
   }
   return out
 }
+
+// ---------------------------------------------------------------------------
+// Pack E helpers (U1, U3, U4, U7, U8, U14, M4)
+// ---------------------------------------------------------------------------
+
+/**
+ * Credit-aware delivery auto-fill (U1/E1 + U8/E13):
+ * - Never auto-fills in bottle-only mode or when charge <= 0 (returns 0).
+ * - When agent balance is known and negative (advance credit), subtracts the
+ *   available credit from today's delivery charge: max(due + min(bal, 0), 0).
+ * - Otherwise (debt >= 0 or balance unknown) auto-fills to deliveryCharge.
+ */
+export function computeDeliveryAutoFill(
+  deliveryCharge: number,
+  outstandingBefore: number | null,
+  mode: 'delivery' | 'bottle_only' = 'delivery',
+): number {
+  if (mode === 'bottle_only') return 0
+  const due = Math.max(0, Math.trunc(deliveryCharge || 0))
+  if (due <= 0) return 0
+  if (outstandingBefore !== null && outstandingBefore < 0) {
+    return Math.max(due + Math.min(outstandingBefore, 0), 0)
+  }
+  return due
+}
+
+/**
+ * Credit-aware zero-cash red warning predicate (U1/E1):
+ * Fires ONLY when cashNum === 0 AND resultingBalance is known and > 0.
+ * Returns the exact resulting debt amount to display, or null when no warning
+ * should render (e.g. advance credit covers today's charge, or balance unknown).
+ */
+export function getZeroCashDebtWarningAmount(
+  cashNum: number,
+  resultingBalance: number | null,
+): number | null {
+  if (cashNum !== 0) return null
+  if (resultingBalance === null || resultingBalance <= 0) return null
+  return resultingBalance
+}
+
+export interface OverReturnCheckResult {
+  over: boolean
+  projectedHeld: number
+  availableBottles: number
+}
+
+/**
+ * Non-blocking over-return check for BOTH delivery and bottle-only modes,
+ * create and edit (U4/E8): warns whenever the returned quantity would drive
+ * the agent's held bottles below 0.
+ */
+export function checkOverReturn(input: {
+  currentHeld: number | null
+  deliveredQty: number
+  returnedQty: number
+  prevDeliveredQty?: number
+  prevReturnedQty?: number
+}): OverReturnCheckResult {
+  if (input.currentHeld === null) {
+    return { over: false, projectedHeld: 0, availableBottles: 0 }
+  }
+  const prevNet = (input.prevDeliveredQty ?? 0) - (input.prevReturnedQty ?? 0)
+  const baseHeld = input.currentHeld - prevNet
+  const availableBottles = baseHeld + Math.max(0, input.deliveredQty)
+  const projectedHeld = availableBottles - Math.max(0, input.returnedQty)
+  return {
+    over: input.returnedQty > 0 && projectedHeld < 0,
+    projectedHeld,
+    availableBottles,
+  }
+}
+
+export interface LinkedPaymentSplit {
+  total: number
+  oldDebt: number
+  advance: number
+}
+
+/**
+ * Group linked agent_payments rows (by source_entry_id) into total visit
+ * cash split parts (U3/E3).
+ */
+export function summarizeLinkedPayments(
+  rows: readonly { source_entry_id: string | null; amount: number; kind: string }[],
+): Map<string, LinkedPaymentSplit> {
+  const map = new Map<string, LinkedPaymentSplit>()
+  for (const r of rows) {
+    if (!r.source_entry_id) continue
+    const amt = Number(r.amount) || 0
+    if (amt <= 0) continue
+    const cur = map.get(r.source_entry_id) ?? { total: 0, oldDebt: 0, advance: 0 }
+    cur.total += amt
+    if (r.kind === 'old_debt') {
+      cur.oldDebt += amt
+    } else {
+      cur.advance += amt
+    }
+    map.set(r.source_entry_id, cur)
+  }
+  return map
+}
+
+export interface EntriesListTotals {
+  count: number
+  delivered: number
+  returned: number
+  totalCash: number
+}
+
+/**
+ * Compute summary totals for the currently filtered Entries list, including
+ * entry-linked payments in totalCash (U3/U14).
+ */
+export function computeEntriesTotals(
+  rows: readonly { id: string; delivered_qty: number; returned_qty: number; amount_collected: number }[],
+  linkedByEntry: ReadonlyMap<string, LinkedPaymentSplit>,
+): EntriesListTotals {
+  let delivered = 0
+  let returned = 0
+  let totalCash = 0
+  for (const r of rows) {
+    delivered += r.delivered_qty
+    returned += r.returned_qty
+    totalCash += r.amount_collected + (linkedByEntry.get(r.id)?.total ?? 0)
+  }
+  return { count: rows.length, delivered, returned, totalCash }
+}
+
+/**
+ * Determine why a row is locked for editing/deleting for a writer user
+ * (U14/E27). Returns null when the row IS editable.
+ */
+export function getEntryLockReason(input: {
+  canWrite: boolean
+  isOwnerManager: boolean
+  userId: string | null
+  rowCreatedBy: string | null
+  rowCreatedYmdYangon: string
+  rowEntryDate: string
+  lockedMonths: ReadonlySet<string>
+  todayYmd: string
+}): string | null {
+  if (!input.canWrite) return null
+  if (input.lockedMonths.has(input.rowEntryDate.slice(0, 7))) {
+    return 'လ ပိတ်ထားသည်'
+  }
+  if (input.rowCreatedYmdYangon !== input.todayYmd) {
+    return 'မနေ့က မှတ်တမ်း'
+  }
+  if (!input.isOwnerManager && input.rowCreatedBy !== input.userId) {
+    return 'အခြားသူ၏ မှတ်တမ်း'
+  }
+  return null
+}
+
+/** Sort agents by code (numeric-aware, empty codes last), tie-break by name (U7/E12). */
+export function sortAgentsByCode<T extends { code: string | null; name: string }>(
+  agents: readonly T[],
+): T[] {
+  return [...agents].sort((a, b) => {
+    const ca = (a.code ?? '').trim()
+    const cb = (b.code ?? '').trim()
+    if (ca && !cb) return -1
+    if (!ca && cb) return 1
+    if (ca && cb) {
+      const cmp = ca.localeCompare(cb, undefined, { numeric: true, sensitivity: 'base' })
+      if (cmp !== 0) return cmp
+    }
+    return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
+  })
+}
+
+/** Filter agents by code or name substring (case-insensitive, U7/E12). */
+export function filterAgentsByQuery<T extends { code: string | null; name: string }>(
+  agents: readonly T[],
+  query: string,
+): T[] {
+  const q = query.trim().toLowerCase()
+  if (!q) return [...agents]
+  return agents.filter((a) => {
+    const code = (a.code ?? '').toLowerCase()
+    const name = a.name.toLowerCase()
+    return code.includes(q) || name.includes(q)
+  })
+}
+
+/** Display label for agent picker options: "code · name" when code exists (U7/E12). */
+export function formatAgentOptionLabel(agent: { code: string | null; name: string }): string {
+  const c = (agent.code ?? '').trim()
+  return c ? `${c} · ${agent.name}` : agent.name
+}
+
+/**
+ * Format cross-staff duplicate warning returned by check_recent_duplicate_any()
+ * (M4/E10a — names time, creator, and quantities, never amounts).
+ */
+export function formatCrossStaffDuplicateWarning(
+  match: { created_at: string; creator_display?: string | null },
+  agentLabel: string,
+  deliveredQty: number,
+  returnedQty: number,
+): string {
+  const when = formatTime12hYangon(match.created_at)
+  const qtyText =
+    deliveredQty === 0
+      ? `ဗူးခွံသီးသန့် ပြန် ${returnedQty} ဗူး`
+      : `ပို့ ${deliveredQty} ဗူး · ပြန် ${returnedQty} ဗူး`
+  const byText = match.creator_display ? ` (${match.creator_display})` : ''
+  return `ထပ်နေနိုင်ပါတယ်: ${agentLabel} အတွက် ${when ? `${when} တွင် ` : ''}${qtyText}${byText} မှတ်တမ်း ရှိပြီးသားပါ`
+}
+
+/**
+ * Build month filter options from the current Yangon month back to 2020-01
+ * (no unusable next-month slot — U14/E27).
+ */
+export function buildEntryMonthOptions(currentYm: string): { value: string; label: string }[] {
+  const [curY, curM] = currentYm.split('-').map(Number)
+  const out: { value: string; label: string }[] = []
+  let y = curY
+  let m = curM
+  while (y > 2020 || (y === 2020 && m >= 1)) {
+    const ym = `${y}-${String(m).padStart(2, '0')}`
+    out.push({ value: ym, label: ym })
+    m -= 1
+    if (m === 0) {
+      m = 12
+      y -= 1
+    }
+  }
+  out.push({ value: 'all', label: 'အားလုံး (၂၀၂၀ မှ ယနေ့)' })
+  return out
+}
+

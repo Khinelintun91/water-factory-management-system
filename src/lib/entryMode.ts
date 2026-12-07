@@ -13,6 +13,32 @@ export function isBottleOnlyEntry(row: { delivered_qty: number }): boolean {
   return row.delivered_qty === 0
 }
 
+/**
+ * Mode-switch state hygiene (Pack E, U8/E13):
+ * - Entering 'bottle_only' clears delivered + cash + cashTouched so hidden
+ *   delivery values can never linger across agent switches.
+ * - Leaving 'bottle_only' -> 'delivery' clears nothing else.
+ */
+export function transitionEntryMode(
+  nextMode: EntryMode,
+  state: { delivered: string; cash: string; cashTouched: boolean },
+): { mode: EntryMode; delivered: string; cash: string; cashTouched: boolean } {
+  if (nextMode === 'bottle_only') {
+    return {
+      mode: 'bottle_only',
+      delivered: '',
+      cash: '',
+      cashTouched: false,
+    }
+  }
+  return {
+    mode: 'delivery',
+    delivered: state.delivered,
+    cash: state.cash,
+    cashTouched: state.cashTouched,
+  }
+}
+
 export interface NewEntryValidationInput {
   mode: EntryMode
   agentId: string
@@ -84,9 +110,10 @@ export function buildEntryPayload(input: {
   notes: string
   createdBy: string | null
   receivedBy: string | null
+  clientRequestId?: string | null
 }): EntryInsert {
   const isBottleOnly = input.mode === 'bottle_only'
-  return {
+  const base: EntryInsert = {
     entry_date: input.entryDate,
     agent_id: input.agentId,
     delivered_qty: isBottleOnly ? 0 : input.deliveredQty,
@@ -96,4 +123,8 @@ export function buildEntryPayload(input: {
     created_by: input.createdBy,
     received_by: input.receivedBy,
   }
+  if (input.clientRequestId) {
+    base.client_request_id = input.clientRequestId
+  }
+  return base
 }

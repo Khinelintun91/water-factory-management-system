@@ -1,4 +1,4 @@
-// Controlled numeric-input helpers (Package C, Part 2D).
+// Controlled numeric-input helpers (Package C, Part 2D; caret preservation in Pack E).
 //
 // Display thousand separators while typing (e.g. 100000 -> "100,000"), strip
 // non-digits (letters, punctuation, spaces), and parse cleanly back to an
@@ -44,4 +44,45 @@ export function parseMoneyInt(
   if (digits === '') return 0
   const n = Number(digits)
   return Number.isSafeInteger(n) ? n : 0
+}
+
+/**
+ * Compute the caret index in `formattedAfter` that corresponds to the same
+ * logical digit offset as `caretBefore` in `rawBefore` (Pack E, U15/E23).
+ * Prevents the mobile/desktop cursor from jumping to the end when inserting
+ * or deleting a middle digit inside a comma-formatted money input.
+ */
+export function computeFormattedCaretPos(
+  rawBefore: string,
+  caretBefore: number | null,
+  formattedAfter: string,
+): number {
+  if (caretBefore === null || caretBefore >= rawBefore.length) {
+    return formattedAfter.length
+  }
+  if (caretBefore <= 0 || formattedAfter === '') {
+    return 0
+  }
+
+  // Count how many leading zeros were stripped by parseMoneyDigits so the
+  // digit index before the caret aligns with formattedAfter.
+  const allDigits = rawBefore.replace(/\D/g, '')
+  const trimmedDigits = parseMoneyDigits(rawBefore)
+  const strippedLeadingZeros = Math.max(0, allDigits.length - trimmedDigits.length)
+
+  const rawDigitsBeforeCaret = rawBefore.slice(0, caretBefore).replace(/\D/g, '').length
+  const targetDigitsBeforeCaret = Math.max(0, rawDigitsBeforeCaret - strippedLeadingZeros)
+
+  if (targetDigitsBeforeCaret === 0) return 0
+
+  let seenDigits = 0
+  for (let i = 0; i < formattedAfter.length; i++) {
+    if (/\d/.test(formattedAfter[i])) {
+      seenDigits += 1
+      if (seenDigits === targetDigitsBeforeCaret) {
+        return i + 1
+      }
+    }
+  }
+  return formattedAfter.length
 }
