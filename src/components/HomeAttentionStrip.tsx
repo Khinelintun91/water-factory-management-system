@@ -1,11 +1,22 @@
 import { Link } from 'react-router-dom'
-import { buildAttentionChips, type HomeAttentionCounts } from '../lib/homeAttention'
+import {
+  evaluateAttentionStripState,
+  type AttentionSourceError,
+  type HomeAttentionCounts,
+} from '../lib/homeAttention'
 import type { BottleStockSummary } from '../lib/types'
 
 /**
  * OM-only Attention Strip rendered at the very top of HomePage (above
- * BottleStockSummaryCard). Surfaces concrete actionable items as 1-tap chips;
- * collapses to one calm line ("ဒီနေ့ အရာအားလုံး ပုံမှန်ပါ") when clean.
+ * BottleStockSummaryCard).
+ *
+ * D2 strict honesty rules:
+ *  - Shows the green calm line ("ဒီနေ့ အရာအားလုံး ပုံမှန်ပါ") ONLY when
+ *    EVERY source (home_attention_counts, bottle_stock_summary,
+ *    agent_bottle_monitor, and primary-owner backup status) has loaded OK
+ *    with zero errors and zero actionable chips.
+ *  - Any failed source shows its own error + retry state inside the strip —
+ *    never a green calm line, never a silent hide of a failed monitor check.
  */
 export default function HomeAttentionStrip({
   counts,
@@ -13,28 +24,67 @@ export default function HomeAttentionStrip({
   countsError,
   onRetryCounts,
   bottleStock,
+  bottleStockLoaded,
+  bottleStockError,
+  onRetryBottleStock,
   monitor,
+  monitorLoaded,
+  monitorError,
+  onRetryMonitor,
   isPrimaryOwner,
+  backupStatus,
+  backupError,
   backupOverdue,
+  onRetryBackup,
 }: {
   counts: HomeAttentionCounts | null
   countsLoaded: boolean
   countsError: string | null
   onRetryCounts: () => void
   bottleStock: BottleStockSummary | null
+  bottleStockLoaded: boolean
+  bottleStockError: string | null
+  onRetryBottleStock: () => void
   monitor: { red: number; urgentSilence: number } | null
+  monitorLoaded: boolean
+  monitorError: string | null
+  onRetryMonitor: () => void
   isPrimaryOwner: boolean
+  backupStatus: 'loading' | 'ready' | 'error'
+  backupError: string | null
   backupOverdue: boolean
+  onRetryBackup: () => void
 }) {
-  const chips = buildAttentionChips({
+  const state = evaluateAttentionStripState({
     counts,
+    countsLoaded,
+    countsError,
     bottleStock,
+    bottleStockLoaded,
+    bottleStockError,
     monitor,
+    monitorLoaded,
+    monitorError,
     isPrimaryOwner,
+    backupStatus,
+    backupError,
     backupOverdue,
   })
 
-  if (!countsLoaded && chips.length === 0) return null
+  if (state.mode === 'hidden') return null
+
+  const retryFor = (id: AttentionSourceError['id']) => {
+    switch (id) {
+      case 'counts':
+        return onRetryCounts
+      case 'bottleStock':
+        return onRetryBottleStock
+      case 'monitor':
+        return onRetryMonitor
+      case 'backup':
+        return onRetryBackup
+    }
+  }
 
   const chipCls = (tone: 'red' | 'amber') =>
     tone === 'red'
@@ -44,29 +94,42 @@ export default function HomeAttentionStrip({
   const dotCls = (tone: 'red' | 'amber') =>
     tone === 'red' ? 'h-2 w-2 shrink-0 rounded-full bg-red-500' : 'h-2 w-2 shrink-0 rounded-full bg-amber-500'
 
-  if (chips.length === 0) {
-    if (countsError) {
-      return (
-        <div
-          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-red-200 bg-red-50/70 px-4 py-2.5 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300"
-          role="alert"
-        >
-          <span>အာရုံစိုက်ရန် စာရင်း ဖတ်လို့မရပါ — {countsError}</span>
-          <button
-            type="button"
-            onClick={onRetryCounts}
-            className="font-semibold underline underline-offset-2"
-          >
-            ပြန်စမ်းပါ
-          </button>
-        </div>
-      )
-    }
+  if (state.mode === 'calm') {
     return (
       <div className="flex items-center gap-2 rounded-2xl border border-stone-200/80 bg-stone-50/80 px-4 py-2.5 text-xs text-stone-600 dark:border-neutral-800 dark:bg-neutral-900/60 dark:text-neutral-300">
         <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" aria-hidden="true" />
         <span>ဒီနေ့ အရာအားလုံး ပုံမှန်ပါ</span>
       </div>
+    )
+  }
+
+  const renderErrors = (errors: AttentionSourceError[]) => (
+    <div className="space-y-1.5" role="alert">
+      {errors.map((err) => (
+        <div
+          key={err.id}
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50/70 px-3 py-2 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300"
+        >
+          <span>
+            {err.label} — {err.detail}
+          </span>
+          <button
+            type="button"
+            onClick={retryFor(err.id)}
+            className="shrink-0 font-semibold underline underline-offset-2"
+          >
+            ပြန်စမ်းပါ
+          </button>
+        </div>
+      ))}
+    </div>
+  )
+
+  if (state.mode === 'error') {
+    return (
+      <section aria-label="အာရုံစိုက်ရန်" className="space-y-2">
+        {renderErrors(state.errors)}
+      </section>
     )
   }
 
@@ -77,20 +140,11 @@ export default function HomeAttentionStrip({
     >
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-bold tracking-wide text-stone-700 dark:text-neutral-200">
-          အာရုံစိုက်ရန် ({chips.length})
+          အာရုံစိုက်ရန် ({state.chips.length})
         </span>
-        {countsError && (
-          <button
-            type="button"
-            onClick={onRetryCounts}
-            className="text-xs font-medium text-red-600 underline underline-offset-2 dark:text-red-400"
-          >
-            ပြန်စမ်းပါ
-          </button>
-        )}
       </div>
       <div className="flex flex-wrap gap-2">
-        {chips.map((c) =>
+        {state.chips.map((c) =>
           c.scrollToId ? (
             <button
               key={c.id}
@@ -113,6 +167,7 @@ export default function HomeAttentionStrip({
           ),
         )}
       </div>
+      {state.errors.length > 0 && renderErrors(state.errors)}
     </section>
   )
 }

@@ -4,6 +4,7 @@ import {
   evaluateHandoverRow,
   initialReceivedInput,
   parseReceivedInput,
+  selectHandoverEmployees,
   summarizeHandoverTotals,
 } from '../../src/lib/handoverCount'
 import { toEnglish } from '../../src/lib/i18n'
@@ -159,5 +160,42 @@ describe('collectOtherReceivers (Pack 2 M5 HandoverPage)', () => {
     expect(collectOtherReceivers(expected, new Set(), profiles)).toEqual([
       { id: 'u-ghost', name: '—', amount: 10000, kind: 'other' },
     ])
+  })
+})
+
+describe('selectHandoverEmployees (Home Fix Pack D — D3 option b)', () => {
+  const profiles = [
+    { id: 'u-owner', name: 'Owner', role: 'owner', active: true },
+    { id: 'u-co', name: 'Co-Owner', role: 'co_owner', active: true },
+    { id: 'u-staff-on', name: 'Active Staff', role: 'staff', active: true },
+    { id: 'u-staff-off-cash', name: 'Deactivated Cash Holder', role: 'staff', active: false },
+    { id: 'u-staff-off-saved', name: 'Deactivated Saved Handover', role: 'staff', active: false },
+    { id: 'u-staff-off-zero', name: 'Deactivated Idle', role: 'staff', active: false },
+    { id: 'u-agent', name: 'Agent', role: 'agent', active: true },
+  ]
+
+  it('includes deactivated staff with cash or saved handover while excluding primary owner and idle deactivated staff', () => {
+    const expected = new Map([
+      ['u-owner', 250000],
+      ['u-staff-off-cash', 90000],
+      ['u-staff-off-zero', 0],
+    ])
+    const savedIds = new Set(['u-staff-off-saved'])
+    const selected = selectHandoverEmployees(profiles, expected, savedIds)
+
+    expect(selected).toEqual([
+      { id: 'u-co', name: 'Co-Owner', active: true },
+      { id: 'u-staff-on', name: 'Active Staff', active: true },
+      { id: 'u-staff-off-cash', name: 'Deactivated Cash Holder', active: false },
+      { id: 'u-staff-off-saved', name: 'Deactivated Saved Handover', active: false },
+    ])
+
+    // Primary owner remains in read-only otherReceivers; deactivated cash holder is now settleable.
+    const other = collectOtherReceivers(
+      expected,
+      new Set(selected.map((e) => e.id)),
+      profiles,
+    )
+    expect(other).toEqual([{ id: 'u-owner', name: 'Owner', amount: 250000, kind: 'owner' }])
   })
 })

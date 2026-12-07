@@ -10,8 +10,10 @@ import {
   evaluateHandoverRow,
   initialReceivedInput,
   parseReceivedInput,
+  selectHandoverEmployees,
   summarizeHandoverTotals,
   type OtherReceiver,
+  type SettleableHandoverEmployee,
 } from '../lib/handoverCount'
 import {
   Card,
@@ -45,13 +47,7 @@ interface HandoverRow {
   received_by: string | null
 }
 
-interface EmployeeLite {
-  id: string
-  /** Display name (personName): display_name when set, else username. */
-  name: string
-}
-
-const STAFF_ROLES: Role[] = ['staff', 'manager', 'co_owner']
+type EmployeeLite = SettleableHandoverEmployee
 
 /** Paginated fetch past the 1,000-row cap, for one day's rows. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -91,24 +87,11 @@ export default function HandoverPage() {
     setLoading(true)
     setMsg(null)
     try {
-      const { data: profs, error: pErr } = await supabase
-        .from('profiles')
-        .select('id, username, display_name, role, active')
-        .order('username')
-      if (pErr) throw new Error(pErr.message)
-      const allProfs = (profs ?? []) as {
-        id: string
-        username: string
-        display_name?: string | null
-        role: Role
-        active: boolean
-      }[]
-      const emps: EmployeeLite[] = allProfs
-        .filter((p) => p.active && STAFF_ROLES.includes(p.role))
-        .map((p) => ({ id: p.id, name: personName(p) }))
-      setEmployees(emps)
-
-      const [entryRows, paymentRows, handoverRows] = await Promise.all([
+      const [profsRes, entryRows, paymentRows, handoverRows] = await Promise.all([
+        supabase
+          .from('profiles')
+          .select('id, username, display_name, role, active')
+          .order('username'),
         fetchDay<{ created_by: string | null; received_by: string | null; amount_collected: number }>(
           'daily_entries',
           'created_by, received_by, amount_collected',
@@ -128,6 +111,14 @@ export default function HandoverPage() {
           date,
         ),
       ])
+      if (profsRes.error) throw new Error(profsRes.error.message)
+      const allProfs = (profsRes.data ?? []) as {
+        id: string
+        username: string
+        display_name?: string | null
+        role: Role
+        active: boolean
+      }[]
 
       const exp = new Map<string, number>()
       for (const e of entryRows) {
@@ -142,22 +133,21 @@ export default function HandoverPage() {
       }
       setExpected(exp)
 
-      const empIds = new Set(emps.map((e) => e.id))
-      setOtherReceivers(
-        collectOtherReceivers(
-          exp,
-          empIds,
-          allProfs.map((p) => ({
-            id: p.id,
-            name: personName(p),
-            role: p.role,
-            active: p.active,
-          })),
-        ),
-      )
-
       const savedMap = new Map(handoverRows.map((h) => [h.employee_id, h]))
       setSaved(savedMap)
+
+      const profileItems = allProfs.map((p) => ({
+        id: p.id,
+        name: personName(p),
+        role: p.role,
+        active: p.active,
+      }))
+      const emps = selectHandoverEmployees(profileItems, exp, new Set(savedMap.keys()))
+      setEmployees(emps)
+
+      const empIds = new Set(emps.map((e) => e.id))
+      setOtherReceivers(collectOtherReceivers(exp, empIds, profileItems))
+
       // Blind count (Package A, 2026-11-28): saved handovers keep their
       // recorded received amount; unsaved rows start EMPTY so OM types the
       // physically counted cash before seeing the expected figure.
@@ -313,7 +303,14 @@ export default function HandoverPage() {
               return (
                 <Card key={emp.id}>
                   <div className="flex items-center justify-between gap-2">
-                    <div className="font-semibold">{emp.name}</div>
+                    <div className="flex min-w-0 items-center gap-2 font-semibold">
+                      <span className="truncate">{emp.name}</span>
+                      {!emp.active && (
+                        <span className="shrink-0 rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-600 dark:bg-red-950/40 dark:text-red-400">
+                          ပိတ်ထားသည်
+                        </span>
+                      )}
+                    </div>
                     {rowState.diff !== null ? (
                       diffBadge(rowState.diff)
                     ) : (

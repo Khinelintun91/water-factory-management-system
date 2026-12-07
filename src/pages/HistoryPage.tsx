@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
+import { friendlyError } from '../lib/friendlyError'
 import { historyCsv } from '../lib/exports'
+import {
+  TODAY_EVENTS_FILTER,
+  TODAY_EVENTS_POSTGREST_OR,
+  yangonDayBoundsIso,
+} from '../lib/historyFilter'
 import { todayYangon, type AuditLogRow } from '../lib/types'
 import { fmtDateTime12 } from '../lib/types'
 import {
@@ -18,38 +25,55 @@ const ACTION_LABELS: Record<AuditLogRow['action'], string> = {
 }
 
 export default function HistoryPage() {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const todayEventsOnly = searchParams.get('filter') === TODAY_EVENTS_FILTER
   const [rows, setRows] = useState<AuditLogRow[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [openId, setOpenId] = useState<number | null>(null)
   const [hasMore, setHasMore] = useState(false)
 
-  const load = useCallback(async () => {
-    setLoading(true)
-    const { data } = await supabase
-      .from('audit_log')
-      .select('*')
+  const buildQuery = useCallback(() => {
+    let q = supabase.from('audit_log').select('*')
+    if (todayEventsOnly) {
+      const { startIso, endIso } = yangonDayBoundsIso(todayYangon())
+      q = q
+        .gte('created_at', startIso)
+        .lt('created_at', endIso)
+        .or(TODAY_EVENTS_POSTGREST_OR)
+    }
+    return q
       .order('created_at', { ascending: false })
       .order('id', { ascending: false })
-      .limit(100)
+  }, [todayEventsOnly])
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    setLoadError(null)
+    const { data, error } = await buildQuery().limit(100)
+    if (error) {
+      setLoadError(friendlyError(error))
+      setLoading(false)
+      return
+    }
     setRows((data ?? []) as AuditLogRow[])
     setHasMore((data ?? []).length === 100)
     setLoading(false)
-  }, [])
+  }, [buildQuery])
 
   async function loadMore() {
-    const { data } = await supabase
-      .from('audit_log')
-      .select('*')
-      .order('created_at', { ascending: false })
-      .order('id', { ascending: false })
-      .range(rows.length, rows.length + 99)
+    const { data, error } = await buildQuery().range(rows.length, rows.length + 99)
+    if (error) {
+      setLoadError(friendlyError(error))
+      return
+    }
     const page = (data ?? []) as AuditLogRow[]
     setRows((prev) => [...prev, ...page])
     setHasMore(page.length === 100)
   }
 
   useEffect(() => {
-    load()
+    void load()
   }, [load])
 
   // Export the rows currently loaded (including any "load more" pages) —
@@ -71,6 +95,12 @@ export default function HistoryPage() {
     setOkMsg('CSV ဖိုင် ဒေါင်းလုပ် လုပ်ပြီးပါပြီ')
   }
 
+  function clearFilter() {
+    const next = new URLSearchParams(searchParams)
+    next.delete('filter')
+    setSearchParams(next, { replace: true })
+  }
+
   return (
     <div className="space-y-4 lg:space-y-6">
       <PageHeader
@@ -86,12 +116,33 @@ export default function HistoryPage() {
           </SecondaryButton>
         }
       />
+      {todayEventsOnly && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-300 bg-amber-50/80 px-4 py-2.5 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+          <span className="font-medium">
+            ယနေ့ ပြင်/ဖျက်/လျော့ချ မှတ်တမ်းများသာ ပြထားသည် ({todayYangon()})
+          </span>
+          <SecondaryButton size="sm" onClick={clearFilter}>
+            မှတ်တမ်းအားလုံး ပြရန်
+          </SecondaryButton>
+        </div>
+      )}
       <p className="text-sm text-stone-500 dark:text-neutral-400">
         မှတ်တမ်းအားလုံးကို ပြင်ဆင်/ဖျက်ချ၍ မရပါ (ပိုင်ရှင် အပါအဝင်)။ မှားယွင်းမှု ဖြစ်ခဲ့ရင် ဒီမှတ်တမ်းက
         မူလ အချက်အလက်ကို ပြန်ဆယ်ရန် သုံးနိုင်ပါတယ်။
       </p>
       {okMsg && (
         <p className="text-sm text-emerald-600 dark:text-emerald-400">{okMsg}</p>
+      )}
+      {loadError && (
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50/70 px-3.5 py-2.5 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300"
+          role="alert"
+        >
+          <span>{loadError}</span>
+          <SecondaryButton size="sm" onClick={() => void load()}>
+            ပြန်စမ်းပါ
+          </SecondaryButton>
+        </div>
       )}
 
       {loading ? (
