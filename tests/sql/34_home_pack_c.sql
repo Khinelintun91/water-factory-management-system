@@ -222,12 +222,13 @@ begin;
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"11111111-1111-4111-8111-111111111111"}', true);
 
--- Baseline fixture equivalence:
---   Agent A has unpaid entry on 2020-01-15 (< today - 60) and positive outstanding
---   (1500 entries - 100 payment - 50 writeoff = 1350).
+-- Baseline fixture equivalence (updated for 0062 D1 FIFO overdue60_amount):
+--   Agent A has 300 MMK from 2020-01-15 (< today - 60) + 1200 MMK recent
+--   (yesterday + today) - 100 payment - 50 write-off = 1350 outstanding;
+--   FIFO overdue60 = 300 - 150 = 150 (after +200 write-off -> 0).
 --   Agent B has today unpaid entry (900) -> NOT >60 days old.
 --   Agent C has 0 outstanding.
---   Total = 2250, overdue60 = 1350.
+--   Total = 2250, overdue60 = 150 -> 0 after +200 write-off.
 do $$
 declare
   v_got record;
@@ -243,8 +244,8 @@ begin
   if v_got.total_receivable is distinct from v_ref_sum then
     raise exception '5a total_receivable mismatch: got=% ref=%', v_got.total_receivable, v_ref_sum;
   end if;
-  if v_got.overdue60_amount is distinct from v_agent_a then
-    raise exception '5b overdue60_amount mismatch: got=% expected_agent_a=%', v_got.overdue60_amount, v_agent_a;
+  if v_got.overdue60_amount is distinct from 150 then
+    raise exception '5b overdue60_amount mismatch: got=% expected=150 (agent_a=%)', v_got.overdue60_amount, v_agent_a;
   end if;
 
   -- Add a damage charge on Agent B (+500) and a write-off on Agent A (-200) and re-check equivalence.
@@ -264,8 +265,8 @@ begin
   if v_got.total_receivable is distinct from v_ref_sum then
     raise exception '5c post-mutation total_receivable mismatch: got=% ref=%', v_got.total_receivable, v_ref_sum;
   end if;
-  if v_got.overdue60_amount is distinct from v_agent_a then
-    raise exception '5d post-mutation overdue60_amount mismatch: got=% expected_agent_a=%', v_got.overdue60_amount, v_agent_a;
+  if v_got.overdue60_amount is distinct from 0 then
+    raise exception '5d post-mutation overdue60_amount mismatch: got=% expected=0 (agent_a=%)', v_got.overdue60_amount, v_agent_a;
   end if;
 end $$;
 
