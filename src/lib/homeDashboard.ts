@@ -143,7 +143,8 @@ export function evaluateEmpHandoverStatus(
     if (diff < 0) return { kind: 'short', diff, label: 'လို' }
     return { kind: 'over', diff, label: 'ပို' }
   }
-  if (totalCash > 0 && role !== 'owner') {
+  const mustHandover = role === 'staff' || role === 'manager' || role === 'co_owner'
+  if (totalCash > 0 && mustHandover) {
     return { kind: 'pending', diff: null, label: 'မအပ်ရသေး' }
   }
   return { kind: 'none', diff: null, label: '' }
@@ -251,7 +252,7 @@ export function shouldPollDashboard(input: {
 }
 
 /**
- * Resolve the viewed date when returning to the tab (visibilitychange / focus):
+ * Resolve the viewed date when returning to the tab (visibilitychange):
  * if the user was following today and the Yangon calendar day rolled over past
  * midnight, advance to the new today; otherwise preserve the user's chosen date.
  */
@@ -264,4 +265,20 @@ export function resolveDateOnResume(input: {
     return input.today
   }
   return input.date
+}
+
+/**
+ * D4 clear-date hygiene: clearing a native <input type="date"> emits '' —
+ * fall back to `today` (and re-enable followingToday) instead of sending
+ * an invalid empty date filter to PostgREST.
+ */
+export function normalizeDateInput(
+  rawNext: string,
+  today: string,
+): { date: string; followingToday: boolean } {
+  const trimmed = rawNext.trim()
+  if (!trimmed) {
+    return { date: today, followingToday: true }
+  }
+  return { date: trimmed, followingToday: trimmed === today }
 }

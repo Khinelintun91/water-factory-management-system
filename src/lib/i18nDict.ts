@@ -1594,4 +1594,13 @@ export const EN: Record<string, string> = {
   "ပြန်အပ်ဗူး အရေအတွက် မမှန်ပါ": "Invalid returned bottle count",
   "ပို့ဗူး၊ ပြန်အပ်ဗူးနှင့် ပေးချေငွေ မှတ်တမ်းများ": "Delivery, return, and payment records",
   "ပို့ဗူး၊ ပြန်အပ်ဗူးနှင့် လက်ခံငွေ နေ့စဉ် မှတ်ရန်": "Record daily deliveries, returns, and cash received",
+
+  // Home Fix Pack D — D2 source errors, D5 filtered history banner,
+  // D6 all-time receivable label, D7 dedicated Bottles band heading.
+  "ဗူးစောင့်ကြည့် စာရင်း ဖတ်လို့မရပါ": "Could not load bottle monitor",
+  "Backup အချိန် ဖတ်လို့မရပါ": "Could not load backup time",
+  "ဗူးစာရင်း": "Bottles",
+  "လက်ရှိ စုစုပေါင်း ရရန်ကျန်ငွေ": "Current total receivable",
+  "ယနေ့ ပြင်/ဖျက်/လျော့ချ မှတ်တမ်းများသာ ပြထားသည်": "Showing today's edits/deletes/write-offs only",
+  "မှတ်တမ်းအားလုံး ပြရန်": "Show all history",
 };

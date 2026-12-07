@@ -8,6 +8,7 @@ import { exportBackup, getLastBackupAt, isBackupOverdue } from '../lib/backup'
 import { monthlyBackupCsv, monthlyBackupXlsx } from '../lib/exports'
 import {
   buildEmployeeSummaries,
+  normalizeDateInput,
   resolveDateOnResume,
   shouldPollDashboard,
   summarizeDayTotals,
@@ -267,6 +268,7 @@ function Dashboard({
   onDateChange: (nextDate: string) => void
 }) {
   const { isStaffPlus, isOM } = useAuth()
+  const [todayStr, setTodayStr] = useState(todayYangon())
   const [date, setDate] = useState(todayYangon())
   const [followingToday, setFollowingToday] = useState(true)
   const [entries, setEntries] = useState<DayEntryInput[]>([])
@@ -279,6 +281,7 @@ function Dashboard({
   const [hasLoaded, setHasLoaded] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
   const [refreshSec, setRefreshSec] = useState(30)
+  const loadSeqRef = useRef(0)
 
   const staffView = isStaffPlus
   // L3 (1): expenses table is OM-only in RLS; staff cannot read it, so skip
@@ -290,6 +293,7 @@ function Dashboard({
   }, [date, onDateChange])
 
   const load = useCallback(async (d: string) => {
+    const seq = ++loadSeqRef.current
     try {
       const [en, pm, ex, ho, profs, staffDir] = await Promise.all([
         fetchDay<DayEntryInput>(
@@ -323,6 +327,7 @@ function Dashboard({
             })
           : supabase.rpc('staff_directory'),
       ])
+      if (seq !== loadSeqRef.current) return
       if (profs.error) throw new Error(profs.error.message)
       if (!isOM && staffDir.error) throw new Error(staffDir.error.message)
 
@@ -352,16 +357,17 @@ function Dashboard({
       setHasLoaded(true)
       setMsg(null)
     } catch (err) {
+      if (seq !== loadSeqRef.current) return
       setMsg(friendlyError(err))
     }
-    setLoading(false)
+    if (seq === loadSeqRef.current) setLoading(false)
   }, [canSeeExpenses, isOM])
 
   useEffect(() => {
     setLoading(true)
     setHasLoaded(false)
     setMsg(null)
-    load(date)
+    void load(date)
   }, [load, date])
 
   // Read the auto-refresh interval once (seconds; seeded as 30).
@@ -386,9 +392,12 @@ function Dashboard({
   followingTodayRef.current = followingToday
 
   useEffect(() => {
+    // D4: ONE resume listener (visibilitychange ONLY — never paired with
+    // window.focus, so returning to the tab never double-fires load()).
     const syncOnResume = () => {
       if (document.visibilityState !== 'visible') return
       const today = todayYangon()
+      setTodayStr((prev) => (prev === today ? prev : today))
       const nextDate = resolveDateOnResume({
         date: dateRef.current,
         today,
@@ -406,6 +415,7 @@ function Dashboard({
     const t = refreshSec
       ? setInterval(() => {
           const today = todayYangon()
+          setTodayStr((prev) => (prev === today ? prev : today))
           const nextDate = resolveDateOnResume({
             date: dateRef.current,
             today,
@@ -428,11 +438,9 @@ function Dashboard({
       : null
 
     document.addEventListener('visibilitychange', syncOnResume)
-    window.addEventListener('focus', syncOnResume)
     return () => {
       if (t) clearInterval(t)
       document.removeEventListener('visibilitychange', syncOnResume)
-      window.removeEventListener('focus', syncOnResume)
     }
   }, [refreshSec])
 
@@ -471,11 +479,13 @@ function Dashboard({
             <input
               type="date"
               value={date}
-              max={todayYangon()}
+              max={todayStr}
               onChange={(e) => {
-                const next = e.target.value
-                setDate(next)
-                setFollowingToday(next === todayYangon())
+                const today = todayYangon()
+                setTodayStr((prev) => (prev === today ? prev : today))
+                const next = normalizeDateInput(e.target.value, today)
+                setDate(next.date)
+                setFollowingToday(next.followingToday)
               }}
               className={dateInputCls}
             />
@@ -517,7 +527,7 @@ function Dashboard({
             )}
 
             <h3 className="mt-3 text-xs font-bold tracking-wide text-stone-500 dark:text-neutral-400">
-              ငွေ
+              ငွေစာရင်း
             </h3>
             {isOM ? (
               <div className="mt-1.5 grid grid-cols-2 gap-2.5 md:grid-cols-3">
@@ -552,7 +562,7 @@ function Dashboard({
                 />
                 <Link to="/collections" className={tileLinkCls}>
                   <StatCard
-                    label="စုစုပေါင်း ရရန်ကျန်ငွေ →"
+                    label="လက်ရှိ စုစုပေါင်း ရရန်ကျန်ငွေ →"
                     tone={attention && attention.total_receivable > 0 ? 'amber' : 'default'}
                     value={attention ? <AnimMoney value={attention.total_receivable} /> : '—'}
                     sub={
@@ -585,7 +595,7 @@ function Dashboard({
             )}
 
             <h3 className="mt-4 text-xs font-bold tracking-wide text-stone-500 dark:text-neutral-400">
-              ဗူး
+              ဗူးစာရင်း
             </h3>
             <div className="mt-1.5 grid grid-cols-2 gap-2.5">
               <Link to="/entries" className={tileLinkCls}>
@@ -819,6 +829,7 @@ function AgentHome() {
   const { profile } = useAuth()
   const agentId = profile?.agent_id ?? null
   const [loading, setLoading] = useState(true)
+  const [hasLoaded, setHasLoaded] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
   const [agent, setAgent] = useState<Agent | null>(null)
   const [cardTier, setCardTier] = useState<{ tier: FaceTier; lifetimeSales: number } | null>(null)
@@ -891,6 +902,12 @@ function AgentHome() {
         ),
         supabase.rpc('agent_detail_stats', { p_agent: agentId }),
       ])
+      if (ag.error) throw new Error(ag.error.message)
+      if (out.error) throw new Error(out.error.message)
+      if (ct.error) throw new Error(ct.error.message)
+      if (di.error) throw new Error(di.error.message)
+      if (detailStats.error) throw new Error(detailStats.error.message)
+
       setDamageItems((di.data ?? []) as DamageItem[])
       setDamageCharges(dc)
       setDamageTotal(dc.reduce((s, c) => s + Number(c.total), 0))
@@ -951,6 +968,7 @@ function AgentHome() {
         })),
       ].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt))
       setLatest(merged.slice(0, 5))
+      setHasLoaded(true)
       setMsg(null)
     } catch (err) {
       setMsg(friendlyError(err))
@@ -959,7 +977,7 @@ function AgentHome() {
   }, [agentId])
 
   useEffect(() => {
-    load()
+    void load()
   }, [load])
 
   if (!agentId) {
@@ -967,6 +985,30 @@ function AgentHome() {
       <Card>
         <CardTitle>ကျွန်ုပ်၏ စာရင်း</CardTitle>
         <p className="mt-1 text-sm opacity-80">အကောင့် ချိတ်ဆက်မှု မရှိသေးပါ</p>
+      </Card>
+    )
+  }
+
+  if (!loading && !hasLoaded && msg !== null) {
+    return (
+      <Card>
+        <CardTitle>ကျွန်ုပ်၏ စာရင်း</CardTitle>
+        <div
+          className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50/70 px-3.5 py-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300"
+          role="alert"
+        >
+          <span>{msg}</span>
+          <SecondaryButton
+            size="sm"
+            onClick={() => {
+              setLoading(true)
+              setMsg(null)
+              void load()
+            }}
+          >
+            ပြန်စမ်းပါ
+          </SecondaryButton>
+        </div>
       </Card>
     )
   }
@@ -1004,7 +1046,7 @@ function AgentHome() {
               </span>
             </span>
             <span className="block space-y-1.5">
-              <span className={`block text-xs ${faceTier.faint}`}>{faceOutstanding < 0 ? 'ပိုပေးထားငွေ' : 'ကျန်ကြွေ'}</span>
+              <span className={`block text-xs ${faceTier.faint}`}>{faceOutstanding < 0 ? 'ပိုပေးထားငွေ' : 'ကျန်ကြွေး'}</span>
               <span className="block text-[28px] font-bold leading-[1.3] tabular-nums">
                 {formatMMK(Math.abs(faceOutstanding))}
               </span>
@@ -1290,6 +1332,8 @@ export default function HomePage() {
   const [bottleStockError, setBottleStockError] = useState<string | null>(null)
 
   const [monitor, setMonitor] = useState<{ red: number; urgentSilence: number } | null>(null)
+  const [monitorLoaded, setMonitorLoaded] = useState(false)
+  const [monitorError, setMonitorError] = useState<string | null>(null)
 
   // Shared primary-owner backup status (used by both HomeAttentionStrip and BackupCard)
   const [lastBackup, setLastBackup] = useState<string | null>(null)
@@ -1337,11 +1381,17 @@ export default function HomePage() {
   const loadMonitor = useCallback(async () => {
     if (!isOM) return
     const { data, error } = await supabase.rpc('agent_bottle_monitor')
-    if (error) return
+    if (error) {
+      setMonitorError(friendlyError(error))
+      setMonitorLoaded(true)
+      return
+    }
     const rows = parseMonitorRows(data)
     const counts = summarizeMonitorCounts(rows)
     const silence = summarizeSilenceAlerts(rows)
     setMonitor({ red: counts.red, urgentSilence: silence.urgent.length })
+    setMonitorError(null)
+    setMonitorLoaded(true)
   }, [isOM])
 
   const loadLastBackup = useCallback(async () => {
@@ -1358,28 +1408,32 @@ export default function HomePage() {
     setLastBackupStatus('ready')
   }, [isPrimaryOwner])
 
+  // D2: Heavy analytical RPC agent_bottle_monitor() runs ONCE on Home mount
+  // (OM only) and NEVER on visibilitychange/focus return.
+  useEffect(() => {
+    if (!isOM) return
+    void loadMonitor()
+  }, [isOM, loadMonitor])
+
+  // Lightweight summary RPCs + primary-owner backup status run on mount and
+  // refresh once on visibilitychange (single resume listener — D4).
   useEffect(() => {
     if (!isOM) return
     void loadAttention()
     void loadBottleStock()
-    void loadMonitor()
+    if (isPrimaryOwner) void loadLastBackup()
     const onVisible = () => {
       if (document.visibilityState === 'visible') {
         void loadAttention()
         void loadBottleStock()
-        void loadMonitor()
+        if (isPrimaryOwner) void loadLastBackup()
       }
     }
     document.addEventListener('visibilitychange', onVisible)
     return () => {
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [isOM, loadAttention, loadBottleStock, loadMonitor])
-
-  useEffect(() => {
-    if (!isPrimaryOwner) return
-    void loadLastBackup()
-  }, [isPrimaryOwner, loadLastBackup])
+  }, [isOM, isPrimaryOwner, loadAttention, loadBottleStock, loadLastBackup])
 
   const backupOverdue =
     isPrimaryOwner && lastBackupStatus === 'ready' && isBackupOverdue(lastBackup)
@@ -1402,9 +1456,18 @@ export default function HomePage() {
           countsError={attentionError}
           onRetryCounts={() => void loadAttention()}
           bottleStock={bottleStock}
+          bottleStockLoaded={bottleStockLoaded}
+          bottleStockError={bottleStockError}
+          onRetryBottleStock={() => void loadBottleStock()}
           monitor={monitor}
+          monitorLoaded={monitorLoaded}
+          monitorError={monitorError}
+          onRetryMonitor={() => void loadMonitor()}
           isPrimaryOwner={isPrimaryOwner}
+          backupStatus={lastBackupStatus}
+          backupError={lastBackupError}
           backupOverdue={backupOverdue}
+          onRetryBackup={() => void loadLastBackup()}
         />
       )}
 

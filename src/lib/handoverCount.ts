@@ -112,3 +112,41 @@ export function collectOtherReceivers(
   }
   return out.sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name))
 }
+
+export interface HandoverEmployeeCandidate {
+  id: string
+  name: string
+  role: string
+  active: boolean
+}
+
+export interface SettleableHandoverEmployee {
+  id: string
+  name: string
+  active: boolean
+}
+
+const HANDOVER_ROLES = new Set(['staff', 'manager', 'co_owner'])
+
+/**
+ * D3 (option b): Choose which employees receive a settleable handover card
+ * on HandoverPage for the viewed date:
+ *  - Any active staff/manager/co_owner (always shown)
+ *  - Any deactivated staff/manager/co_owner who has expected cash > 0 OR a
+ *    saved cash_handovers row on this date (so cash taken before same-day
+ *    deactivation remains settleable and matches 0062 unhanded_count 1:1)
+ *  - Primary 'owner' and 'agent' NEVER get handover cards.
+ */
+export function selectHandoverEmployees(
+  profiles: readonly HandoverEmployeeCandidate[],
+  expected: ReadonlyMap<string, number>,
+  savedIds: ReadonlySet<string>,
+): SettleableHandoverEmployee[] {
+  return profiles
+    .filter(
+      (p) =>
+        HANDOVER_ROLES.has(p.role) &&
+        (p.active || (expected.get(p.id) ?? 0) > 0 || savedIds.has(p.id)),
+    )
+    .map((p) => ({ id: p.id, name: p.name, active: p.active }))
+}

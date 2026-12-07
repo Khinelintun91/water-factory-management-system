@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   buildEmployeeSummaries,
   evaluateEmpHandoverStatus,
+  normalizeDateInput,
   resolveDateOnResume,
   shouldPollDashboard,
   summarizeDayTotals,
@@ -210,6 +211,43 @@ describe('homeDashboard (Home UI Pack B)', () => {
       expect(resolveDateOnResume({ date: '2026-12-01', today: '2026-12-02', followingToday: true })).toBe('2026-12-02')
       expect(resolveDateOnResume({ date: '2026-12-01', today: '2026-12-02', followingToday: false })).toBe('2026-12-01')
       expect(resolveDateOnResume({ date: '2026-12-02', today: '2026-12-02', followingToday: true })).toBe('2026-12-02')
+    })
+
+    it('falls back to today when the date picker is cleared (D4)', () => {
+      expect(normalizeDateInput('', '2026-12-05')).toEqual({
+        date: '2026-12-05',
+        followingToday: true,
+      })
+      expect(normalizeDateInput('   ', '2026-12-05')).toEqual({
+        date: '2026-12-05',
+        followingToday: true,
+      })
+      expect(normalizeDateInput('2026-12-01', '2026-12-05')).toEqual({
+        date: '2026-12-01',
+        followingToday: false,
+      })
+      expect(normalizeDateInput('2026-12-05', '2026-12-05')).toEqual({
+        date: '2026-12-05',
+        followingToday: true,
+      })
+    })
+
+    it('limits pending handover badge strictly to staff/manager/co_owner roles (D3)', () => {
+      expect(evaluateEmpHandoverStatus(50000, null, 'agent')).toEqual({
+        kind: 'none',
+        diff: null,
+        label: '',
+      })
+      expect(evaluateEmpHandoverStatus(50000, null, null)).toEqual({
+        kind: 'none',
+        diff: null,
+        label: '',
+      })
+      expect(evaluateEmpHandoverStatus(50000, null, 'manager')).toEqual({
+        kind: 'pending',
+        diff: null,
+        label: 'မအပ်ရသေး',
+      })
     })
   })
 })
