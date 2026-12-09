@@ -1,17 +1,17 @@
-// Offline delivery-entry queue (hardened in Package B, migration 0054).
+// Offline delivery-entry queue (hardened in Package B 0054; per-user scoping
+// + client_request_id idempotency in Home Fix Pack E 0063).
 //
 // When a save cannot reach the server (offline or network error), EntriesPage
-// stores the exact entry payload including the FULL confirmed cash amount and
-// entry_date. On reconnect, replay runs through the atomic RPC
-// `create_entry_with_payment` so the server recomputes the live cash split
-// (today -> old debt -> overpayment) in a single transaction.
+// stores the exact entry payload including the FULL confirmed cash amount,
+// entry_date, and a draft UUID client_request_id. On reconnect, replay runs
+// through the atomic idempotent RPC `create_entry_with_payment`.
 //
-// Safety invariant (M7): a queued item is NEVER silently dropped on server
-// rejection (e.g. same_day_only after midnight, agent_inactive, month_locked).
-// Rejected items stay in storage marked status='blocked' with the Burmese
-// friendlyError reason so the user sees them and must either retry or
-// explicitly dismiss them. Items are deleted ONLY on successful RPC replay
-// or explicit user dismissal (dismissBlockedItem / clear).
+// Per-user isolation (U6/E11):
+//   - Active queues live under `wfms-entry-queue-<auth uid>`.
+//   - Flushing only ever sends the currently signed-in user's own queue.
+//   - Any pre-Pack-E entries left in the legacy global key `wfms-entry-queue`
+//     are NEVER auto-flushed; they are surfaced as blocked items with a warning
+//     label for manual review/dismissal.
 
 /** The entry payload stored for offline replay via create_entry_with_payment. */
 export interface EntryInsert {
@@ -25,10 +25,12 @@ export interface EntryInsert {
   created_by: string | null
   /** Who physically received the cash (0041). */
   received_by?: string | null
+  /** Draft UUID for idempotent replay in create_entry_with_payment (0063). */
+  client_request_id?: string | null
 }
 
 export type QueuedEntryStatus = 'pending' | 'blocked'
-export type BlockedReasonCode = 'duplicate_suspected' | null
+export type BlockedReasonCode = 'duplicate_suspected' | 'legacy_global_queue' | null
 
 export interface QueuedEntry {
   id: string
@@ -41,6 +43,8 @@ export interface QueuedEntry {
   blocked_reason: string | null
   blocked_at: string | null
   force_duplicate?: boolean
+  /** True when read from the legacy pre-Pack-E global key (never auto-flushed). */
+  is_legacy?: boolean
 }
 
 export interface CreateEntryRpcArgs {
@@ -52,6 +56,7 @@ export interface CreateEntryRpcArgs {
   p_received_by: string | null
   p_notes: string | null
   p_entry_date: string
+  p_client_request_id?: string | null
 }
 
 export interface FlushQueueResult {
@@ -61,13 +66,29 @@ export interface FlushQueueResult {
   networkStopped: boolean
 }
 
-const QUEUE_KEY = 'wfms-entry-queue'
+export const LEGACY_QUEUE_KEY = 'wfms-entry-queue'
+export const LEGACY_QUEUE_WARNING =
+  'ယခင် ဗားရှင်း/စက်မျှဝေ မှတ်တမ်း ဖြစ်နိုင်ပါသည် — အလိုအလျောက် မတင်ပါ။ စစ်ဆေးပြီးမှ ပြန်တင်ပါ သို့မဟုတ် ဖယ်ရှားပါ'
 
-function makeQueueId(): string {
+export function queueStorageKey(userId?: string | null): string {
+  return userId ? `${LEGACY_QUEUE_KEY}-${userId}` : LEGACY_QUEUE_KEY
+}
+
+/** Generate a RFC 4122 v4 UUID for entry draft idempotency (M2/E10b). */
+export function generateClientRequestId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID()
   }
-  return `q-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+  // RFC 4122 v4 fallback when crypto.randomUUID is unavailable.
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0
+    const v = c === 'x' ? r : (r & 0x3) | 0x8
+    return v.toString(16)
+  })
+}
+
+function makeQueueId(): string {
+  return generateClientRequestId()
 }
 
 function normalizeEntry(raw: unknown, idx: number): QueuedEntry | null {
@@ -76,7 +97,11 @@ function normalizeEntry(raw: unknown, idx: number): QueuedEntry | null {
   if (!r.payload || typeof r.payload !== 'object') return null
   const status: QueuedEntryStatus = r.status === 'blocked' ? 'blocked' : 'pending'
   const blocked_code: BlockedReasonCode =
-    r.blocked_code === 'duplicate_suspected' ? 'duplicate_suspected' : null
+    r.blocked_code === 'duplicate_suspected'
+      ? 'duplicate_suspected'
+      : r.blocked_code === 'legacy_global_queue'
+        ? 'legacy_global_queue'
+        : null
   return {
     id: typeof r.id === 'string' && r.id ? r.id : `legacy-${idx}-${String(r.queued_at ?? '')}`,
     payload: r.payload as EntryInsert,
@@ -91,9 +116,9 @@ function normalizeEntry(raw: unknown, idx: number): QueuedEntry | null {
   }
 }
 
-export function peekAll(): QueuedEntry[] {
+function readKey(key: string): QueuedEntry[] {
   try {
-    const raw = localStorage.getItem(QUEUE_KEY)
+    const raw = localStorage.getItem(key)
     if (!raw) return []
     const parsed: unknown = JSON.parse(raw)
     if (!Array.isArray(parsed)) return []
@@ -108,17 +133,88 @@ export function peekAll(): QueuedEntry[] {
   }
 }
 
-function writeAll(items: QueuedEntry[]): void {
-  localStorage.setItem(QUEUE_KEY, JSON.stringify(items))
+function writeKey(key: string, items: QueuedEntry[]): void {
+  if (items.length === 0) {
+    try {
+      localStorage.removeItem(key)
+    } catch {
+      /* storage unavailable */
+    }
+    return
+  }
+  localStorage.setItem(key, JSON.stringify(items))
+}
+
+export function peekAll(userId?: string | null): QueuedEntry[] {
+  return readKey(queueStorageKey(userId))
+}
+
+/**
+ * Read any items left in the legacy pre-Pack-E global key `wfms-entry-queue`.
+ * These are surfaced as blocked items with a warning label and are NEVER
+ * auto-flushed under the signed-in user's account (U6/E11).
+ */
+export function peekLegacyItems(): QueuedEntry[] {
+  return readKey(LEGACY_QUEUE_KEY).map((item) => ({
+    ...item,
+    status: 'blocked' as const,
+    blocked_code: 'legacy_global_queue' as const,
+    blocked_reason: item.blocked_reason
+      ? `${LEGACY_QUEUE_WARNING} (${item.blocked_reason})`
+      : LEGACY_QUEUE_WARNING,
+    blocked_at: item.blocked_at ?? item.queued_at,
+    is_legacy: true,
+  }))
+}
+
+/** Remove one item from the legacy global queue key after manual review. */
+export function dismissLegacyItem(id: string): void {
+  const remaining = readKey(LEGACY_QUEUE_KEY).filter((item) => item.id !== id)
+  writeKey(LEGACY_QUEUE_KEY, remaining)
+}
+
+/**
+ * Explicitly adopt a legacy global-key item into the current user's queue
+ * as pending (after manual user review) and remove it from the legacy key.
+ */
+export function adoptLegacyItem(id: string, userId: string): QueuedEntry | null {
+  const legacy = readKey(LEGACY_QUEUE_KEY)
+  const target = legacy.find((item) => item.id === id)
+  if (!target) return null
+  writeKey(
+    LEGACY_QUEUE_KEY,
+    legacy.filter((item) => item.id !== id),
+  )
+  const adopted: QueuedEntry = {
+    ...target,
+    payload: {
+      ...target.payload,
+      client_request_id: target.payload.client_request_id ?? generateClientRequestId(),
+    },
+    status: 'pending',
+    blocked_code: null,
+    blocked_reason: null,
+    blocked_at: null,
+    is_legacy: false,
+  }
+  const key = queueStorageKey(userId)
+  writeKey(key, [...readKey(key), adopted])
+  return adopted
 }
 
 export function enqueue(
   payload: EntryInsert,
   meta?: { agent_name?: string; unit_price?: number },
+  userId?: string | null,
 ): QueuedEntry {
+  const key = queueStorageKey(userId)
+  const storedPayload: EntryInsert =
+    userId && !payload.client_request_id
+      ? { ...payload, client_request_id: generateClientRequestId() }
+      : payload
   const entry: QueuedEntry = {
     id: makeQueueId(),
-    payload,
+    payload: storedPayload,
     queued_at: new Date().toISOString(),
     agent_name: meta?.agent_name,
     unit_price: meta?.unit_price,
@@ -128,27 +224,34 @@ export function enqueue(
     blocked_at: null,
     force_duplicate: false,
   }
-  writeAll([...peekAll(), entry])
+  writeKey(key, [...readKey(key), entry])
   return entry
 }
 
 /** Explicit removal by index (kept for backward compatibility / manual actions). */
-export function removeAt(index: number): void {
-  const items = peekAll()
+export function removeAt(index: number, userId?: string | null): void {
+  const key = queueStorageKey(userId)
+  const items = readKey(key)
   if (index < 0 || index >= items.length) return
   items.splice(index, 1)
-  writeAll(items)
+  writeKey(key, items)
 }
 
 /** Explicit user dismissal of a blocked queue item by id. */
-export function dismissBlockedItem(id: string): void {
-  writeAll(peekAll().filter((item) => item.id !== id))
+export function dismissBlockedItem(id: string, userId?: string | null): void {
+  const key = queueStorageKey(userId)
+  writeKey(
+    key,
+    readKey(key).filter((item) => item.id !== id),
+  )
 }
 
 /** Reset a single blocked item back to pending so the next flush retries it. */
-export function markItemPending(id: string): void {
-  writeAll(
-    peekAll().map((item) =>
+export function markItemPending(id: string, userId?: string | null): void {
+  const key = queueStorageKey(userId)
+  writeKey(
+    key,
+    readKey(key).map((item) =>
       item.id === id
         ? {
             ...item,
@@ -167,9 +270,11 @@ export function markItemPending(id: string): void {
  * ("ထပ်ထည့်မည်") so the next replay sends it without re-triggering the soft
  * duplicate warning.
  */
-export function markItemForceRetry(id: string): void {
-  writeAll(
-    peekAll().map((item) =>
+export function markItemForceRetry(id: string, userId?: string | null): void {
+  const key = queueStorageKey(userId)
+  writeKey(
+    key,
+    readKey(key).map((item) =>
       item.id === id
         ? {
             ...item,
@@ -184,29 +289,29 @@ export function markItemForceRetry(id: string): void {
   )
 }
 
-export function clear(): void {
+export function clear(userId?: string | null): void {
   try {
-    localStorage.removeItem(QUEUE_KEY)
+    localStorage.removeItem(queueStorageKey(userId))
   } catch {
     /* storage unavailable */
   }
 }
 
-export function count(): number {
-  return peekAll().length
+export function count(userId?: string | null): number {
+  return peekAll(userId).length
 }
 
-export function countPending(): number {
-  return peekAll().filter((item) => item.status === 'pending').length
+export function countPending(userId?: string | null): number {
+  return peekAll(userId).filter((item) => item.status === 'pending').length
 }
 
-export function countBlocked(): number {
-  return peekAll().filter((item) => item.status === 'blocked').length
+export function countBlocked(userId?: string | null): number {
+  return peekAll(userId).filter((item) => item.status === 'blocked').length
 }
 
 /** Convert a queued entry into exact create_entry_with_payment RPC arguments. */
 export function toCreateEntryRpcArgs(item: QueuedEntry): CreateEntryRpcArgs {
-  return {
+  const base: CreateEntryRpcArgs = {
     p_agent_id: item.payload.agent_id,
     p_delivered_qty: item.payload.delivered_qty,
     p_returned_qty: item.payload.returned_qty,
@@ -216,30 +321,30 @@ export function toCreateEntryRpcArgs(item: QueuedEntry): CreateEntryRpcArgs {
     p_notes: item.payload.notes ?? null,
     p_entry_date: item.payload.entry_date,
   }
+  if (item.payload.client_request_id) {
+    base.p_client_request_id = item.payload.client_request_id
+  }
+  return base
 }
 
 /**
  * Replay queued entries in FIFO order through create_entry_with_payment.
- *
- * - Optional duplicate soft-check (Part 3G): if `checkDuplicate` returns a
- *   warning string and `!item.force_duplicate`, marks the item blocked with
- *   `blocked_code: 'duplicate_suspected'` instead of auto-saving.
- * - On RPC success: removes ONLY that succeeded item.
- * - On network error: keeps the item pending and halts replay.
- * - On server rule error: NEVER drops the item — marks it blocked with the
- *   translated Burmese reason and continues attempting later pending items.
+ * Only ever touches the scoped user's queue (never the legacy global key).
  */
 export async function flushQueueWithRpc(
   callRpc: (args: CreateEntryRpcArgs) => Promise<{ error: unknown | null }>,
   translateError: (err: unknown) => string,
   options?: {
+    userId?: string | null
     retryBlocked?: boolean
     checkDuplicate?: (item: QueuedEntry) => Promise<string | null>
   },
 ): Promise<FlushQueueResult> {
+  const userId = options?.userId
+  const key = queueStorageKey(userId)
   const retryBlocked = options?.retryBlocked ?? false
   const checkDuplicate = options?.checkDuplicate
-  const snapshot = peekAll()
+  const snapshot = readKey(key)
   let sent = 0
   let networkStopped = false
 
@@ -258,8 +363,9 @@ export async function flushQueueWithRpc(
       }
       if (dupWarning) {
         const nowIso = new Date().toISOString()
-        writeAll(
-          peekAll().map((q) =>
+        writeKey(
+          key,
+          readKey(key).map((q) =>
             q.id === item.id
               ? {
                   ...q,
@@ -284,24 +390,24 @@ export async function flushQueueWithRpc(
     }
 
     if (!failure) {
-      // Succeeded on the server: remove ONLY this succeeded item.
-      writeAll(peekAll().filter((q) => q.id !== item.id))
+      writeKey(
+        key,
+        readKey(key).filter((q) => q.id !== item.id),
+      )
       sent += 1
       continue
     }
 
     if (isNetworkError(failure)) {
-      // Still offline: leave item pending and stop until connectivity returns.
       networkStopped = true
       break
     }
 
-    // Server rule rejection (e.g. same_day_only, agent_inactive, month_locked):
-    // retain in queue and mark blocked with the Burmese reason — never drop.
     const reason = translateError(failure)
     const nowIso = new Date().toISOString()
-    writeAll(
-      peekAll().map((q) =>
+    writeKey(
+      key,
+      readKey(key).map((q) =>
         q.id === item.id
           ? {
               ...q,
@@ -315,7 +421,7 @@ export async function flushQueueWithRpc(
     )
   }
 
-  const remaining = peekAll()
+  const remaining = readKey(key)
   return {
     sent,
     blocked: remaining.filter((q) => q.status === 'blocked').length,
