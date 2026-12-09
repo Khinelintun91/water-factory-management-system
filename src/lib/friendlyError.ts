@@ -36,6 +36,10 @@ const BURMESE_BODY_CODES = [
   'receivable_open',
   'bad_price',
   'bad_returned',
+  'invalid_name',
+  'duplicate_code',
+  'invalid_phone',
+  'invalid_link_profile',
 ] as const
 
 function rawMessage(err: unknown): string {
