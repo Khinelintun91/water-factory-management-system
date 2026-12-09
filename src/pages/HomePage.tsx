@@ -727,6 +727,11 @@ function Dashboard({
                         <dt className="text-xs font-medium text-stone-500 dark:text-neutral-400">လက်ခံငွေ စုစုပေါင်း</dt>
                         <dd className="mt-0.5 text-lg font-bold tabular-nums text-brand-700 dark:text-brand-300">
                           {formatMMK(r.totalCash)}
+                          {r.digitalPayments > 0 && (
+                            <span className="block text-xs font-normal text-stone-500 dark:text-neutral-400">
+                              ငွေသား {formatMMK(r.cashExpected)} · ဒစ်ဂျစ်တယ် {formatMMK(r.digitalPayments)}
+                            </span>
+                          )}
                         </dd>
                       </div>
                     </dl>
@@ -781,6 +786,11 @@ function Dashboard({
                         <td className="py-2 pr-2 text-right tabular-nums">{formatMMK(r.payments)}</td>
                         <td className="py-2 pr-2 text-right font-semibold tabular-nums text-brand-700 dark:text-brand-300">
                           {formatMMK(r.totalCash)}
+                          {r.digitalPayments > 0 && (
+                            <span className="block text-[11px] font-normal text-stone-500 dark:text-neutral-400">
+                              ဒစ်ဂျစ်တယ် {formatMMK(r.digitalPayments)}
+                            </span>
+                          )}
                         </td>
                         {isOM && (
                           <td className="py-2 text-right">

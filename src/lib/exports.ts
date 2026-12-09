@@ -1,4 +1,6 @@
 import { supabase } from './supabase'
+import { buildDailyHandoverCsvRows, type DailyHandoverCsvInput } from './handoverCount'
+import { personName } from './types'
 
 /**
  * Export helpers: daily summary CSV, monthly backup (Excel + combined CSV),
@@ -135,6 +137,7 @@ interface PaymentRow {
   amount: number
   method: string
   notes: string | null
+  source_entry_id?: string | null
   created_by: string | null
   created_at: string
 }
@@ -152,8 +155,9 @@ interface ExpenseRow {
 
 const ENTRY_COLS =
   'id, entry_date, agent_name, delivered_qty, returned_qty, unit_price, amount, amount_collected, notes, created_by, created_at'
-const PAYMENT_COLS = 'id, payment_date, agent_name, amount, method, notes, created_by, created_at'
+const PAYMENT_COLS = 'id, payment_date, agent_name, amount, method, notes, source_entry_id, created_by, created_at'
 const EXPENSE_COLS = 'id, expense_date, category_id, title, amount, notes, created_by, created_at'
+const HANDOVER_COLS = 'id, handover_date, employee_id, expected, received, received_by, note, created_at'
 
 async function categoryNames(): Promise<Map<string, string>> {
   const { data } = await supabase.from('expense_categories').select('id, name')
@@ -161,8 +165,12 @@ async function categoryNames(): Promise<Map<string, string>> {
 }
 
 async function profileNames(): Promise<Map<string, string>> {
-  const rows = await fetchAllRows<{ id: string; username: string }>('profiles', 'id, username', 'username')
-  return new Map(rows.map((p) => [p.id, p.username]))
+  const rows = await fetchAllRows<{ id: string; username: string; display_name?: string | null }>(
+    'profiles',
+    'id, username, display_name',
+    'username',
+  )
+  return new Map(rows.map((p) => [p.id, personName(p)]))
 }
 
 const byDate = (col: string, from: string, to: string) => (q: any) => q.gte(col, from).lte(col, to) // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -179,12 +187,30 @@ export function monthRange(month: string): { from: string; to: string } {
 // ---------------------------------------------------------------------------
 
 export async function dailySummaryCsv(dateStr: string): Promise<string> {
-  const [entries, payments, expenses, cats] = await Promise.all([
+  const [entries, payments, expenses, cats, handovers, names] = await Promise.all([
     fetchAllRows<EntryRow>('daily_entries', ENTRY_COLS, 'created_at', byEq('entry_date', dateStr)),
     fetchAllRows<PaymentRow>('agent_payments', PAYMENT_COLS, 'created_at', byEq('payment_date', dateStr)),
     fetchAllRows<ExpenseRow>('expenses', EXPENSE_COLS, 'created_at', byEq('expense_date', dateStr)),
     categoryNames(),
+    fetchAllRows<DailyHandoverCsvInput>(
+      'cash_handovers',
+      HANDOVER_COLS,
+      'created_at',
+      byEq('handover_date', dateStr),
+    ),
+    profileNames(),
   ])
+
+  // Sum entry-linked payments by source_entry_id so visit-total entry debt
+  // matches the Entries list (H-N / H11).
+  const linkedByEntry = new Map<string, number>()
+  for (const p of payments) {
+    if (!p.source_entry_id) continue
+    linkedByEntry.set(
+      p.source_entry_id,
+      (linkedByEntry.get(p.source_entry_id) ?? 0) + (Number(p.amount) || 0),
+    )
+  }
 
   const sales = entries.reduce((s, e) => s + Number(e.amount), 0)
   const entryCash = entries.reduce((s, e) => s + Number(e.amount_collected), 0)
@@ -195,15 +221,18 @@ export async function dailySummaryCsv(dateStr: string): Promise<string> {
   const sheets: BackupSheet[] = [
     {
       name: 'ရေပို့မှတ်တမ်း',
-      rows: entries.map((e) => ({
-        ကိုယ်စားလှယ်: e.agent_name ?? '',
-        ပို့ဗူး: e.delivered_qty,
-        ဗူးခွံပြန်: e.returned_qty,
-        တစ်ဗူးဈေး: Number(e.unit_price),
-        ကျသင့်ငွေ: Number(e.amount),
-        လက်ခံငွေ: Number(e.amount_collected),
-        ကျန်ကြွေး: Number(e.amount) - Number(e.amount_collected),
-      })),
+      rows: entries.map((e) => {
+        const visitCash = Number(e.amount_collected) + (linkedByEntry.get(e.id) ?? 0)
+        return {
+          ကိုယ်စားလှယ်: e.agent_name ?? '',
+          ပို့ဗူး: e.delivered_qty,
+          ဗူးခွံပြန်: e.returned_qty,
+          တစ်ဗူးဈေး: Number(e.unit_price),
+          ကျသင့်ငွေ: Number(e.amount),
+          လက်ခံငွေ: visitCash,
+          ကျန်ကြွေး: Math.max(0, Number(e.amount) - visitCash),
+        }
+      }),
     },
     {
       name: 'ငွေကောက်ခံမှုများ',
@@ -222,6 +251,10 @@ export async function dailySummaryCsv(dateStr: string): Promise<string> {
         ငွေ: Number(x.amount),
         မှတ်ချက်: x.notes ?? '',
       })),
+    },
+    {
+      name: 'ငွေလွှဲအပ်',
+      rows: buildDailyHandoverCsvRows(handovers, names),
     },
     {
       name: 'စုစုပေါင်း',

@@ -67,9 +67,15 @@ export interface EmpSummaryRow {
   cash: number
   /** Today's unpaid delivery balance (amount - amount_collected), attributed to created_by. */
   debt: number
-  /** Debt collection payments attributed to coalesce(received_by, created_by). */
+  /** Debt collection payments attributed to coalesce(received_by, created_by) (all methods). */
   payments: number
-  /** Combined cash held by this person today: cash + payments. */
+  /** Physical-cash debt collections (method = 'cash' or unset). */
+  cashPayments: number
+  /** Non-cash debt collections (KBZPay/WavePay/Bank — direct to factory account). */
+  digitalPayments: number
+  /** Physical cash held by this person today: delivery cash + cash-only payments (H3). */
+  cashExpected: number
+  /** Combined collected total for this person today: cash + all payments. */
   totalCash: number
   /** OM-only cash handover status for the viewed date ('none' for non-OM). */
   handover: EmpHandoverStatus
@@ -127,24 +133,24 @@ export function summarizeDayTotals(
 
 /**
  * Evaluate an employee's cash_handovers status for the viewed date, matching
- * HandoverPage and send_daily_digest():
- *  - Saved handover row exists: compare received vs totalCash -> ကိုက်ညီ / လို / ပို
+ * HandoverPage, home_attention_counts(), and send_daily_digest() (H3/H-F):
+ *  - Saved handover row exists: compare received vs physical cashExpected -> ကိုက်ညီ / လို / ပို
  *  - No handover row: primary `owner` is not expected to hand cash to self ('none');
- *    any other holder with totalCash > 0 is 'pending' (မအပ်ရသေး).
+ *    any other staff/manager/co_owner with cashExpected > 0 is 'pending' (မအပ်ရသေး).
  */
 export function evaluateEmpHandoverStatus(
-  totalCash: number,
+  cashExpected: number,
   handover: DayHandoverInput | null | undefined,
   role?: Role | null,
 ): EmpHandoverStatus {
   if (handover) {
-    const diff = Number(handover.received) - totalCash
+    const diff = Number(handover.received) - cashExpected
     if (diff === 0) return { kind: 'match', diff: 0, label: 'ကိုက်ညီ' }
     if (diff < 0) return { kind: 'short', diff, label: 'လို' }
     return { kind: 'over', diff, label: 'ပို' }
   }
   const mustHandover = role === 'staff' || role === 'manager' || role === 'co_owner'
-  if (totalCash > 0 && mustHandover) {
+  if (cashExpected > 0 && mustHandover) {
     return { kind: 'pending', diff: null, label: 'မအပ်ရသေး' }
   }
   return { kind: 'none', diff: null, label: '' }
@@ -158,7 +164,8 @@ export function evaluateEmpHandoverStatus(
  *  - Delivery counts (`trips`, `bottleOnlyTrips`, `out`, `in`, `debt`) are
  *    attributed to `created_by`.
  *  - When `includeHandover` is true (OM viewers only), attaches the employee's
- *    handover badge status from `handovers`.
+ *    handover badge status evaluated against PHYSICAL CASH ONLY (`cashExpected`,
+ *    excluding KBZPay/WavePay/Bank per H3).
  */
 export function buildEmployeeSummaries(input: {
   entries: readonly DayEntryInput[]
@@ -187,6 +194,9 @@ export function buildEmployeeSummaries(input: {
       cash: 0,
       debt: 0,
       payments: 0,
+      cashPayments: 0,
+      digitalPayments: 0,
+      cashExpected: 0,
       totalCash: 0,
       handover: { kind: 'none', diff: null, label: '' },
     }
@@ -214,7 +224,14 @@ export function buildEmployeeSummaries(input: {
   for (const p of payments) {
     const cashHolderId = p.received_by ?? p.created_by ?? 'unknown'
     const holderRow = getOrCreate(cashHolderId)
-    holderRow.payments += Number(p.amount)
+    const amt = Number(p.amount)
+    holderRow.payments += amt
+    const method = (p.method ?? 'cash').trim().toLowerCase()
+    if (method === '' || method === 'cash') {
+      holderRow.cashPayments += amt
+    } else {
+      holderRow.digitalPayments += amt
+    }
   }
 
   // If OM saved a handover row for someone with no entries/payments left
@@ -226,10 +243,11 @@ export function buildEmployeeSummaries(input: {
   }
 
   for (const row of m.values()) {
+    row.cashExpected = row.cash + row.cashPayments
     row.totalCash = row.cash + row.payments
     if (includeHandover && row.id !== 'unknown') {
       row.handover = evaluateEmpHandoverStatus(
-        row.totalCash,
+        row.cashExpected,
         handoverByEmp.get(row.id),
         roles?.get(row.id) ?? null,
       )
