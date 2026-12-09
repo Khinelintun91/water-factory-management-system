@@ -1,4 +1,13 @@
-import { Fragment, useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../lib/supabase'
 import { friendlyError } from '../lib/friendlyError'
@@ -18,8 +27,42 @@ import {
   type StaffDirectory,
 } from '../lib/staffDirectory'
 import { splitStandalonePayment } from '../lib/cashAllocation'
-import { formatMoneyInput, parseMoneyDigits, parseMoneyInt } from '../lib/moneyInput'
-import { buildEditDiff, formatBackdateBanner } from '../lib/entrySafety'
+import { parseMoneyInt } from '../lib/moneyInput'
+import {
+  buildEditDiff,
+  formatBackdateBanner,
+  formatTime12hYangon,
+} from '../lib/entrySafety'
+import { generateClientRequestId, isNetworkError } from '../lib/offlineQueue'
+import {
+  dismissBlockedPayment,
+  enqueuePayment,
+  flushPaymentQueueWithRpc,
+  markPaymentForceRetry,
+  markPaymentPending,
+  peekAllPayments,
+  type QueuedPayment,
+} from '../lib/paymentQueue'
+import {
+  PAYMENT_METHOD_LABELS,
+  buildPaymentMonthOptions,
+  checkAbnormalPayment,
+  computePaymentEditResultingBalance,
+  computePaymentsListTotals,
+  filterPaymentAgents,
+  findPairSibling,
+  formatAgentVisitSplit,
+  formatCrossStaffPaymentDuplicateWarning,
+  formatPaymentAgentOptionLabel,
+  formatPaymentResultSentence,
+  formatPaymentSplitSummary,
+  formatSiblingWarning,
+  getPaymentLockReason,
+  mergeAgentVisitRows,
+  monthDateBounds,
+  type AgentVisitSplit,
+} from '../lib/paymentsHelpers'
+import { MoneyInput } from '../components/MoneyInput'
 import {
   Banner,
   DangerButton,
@@ -33,25 +76,19 @@ import {
   inputCls,
 } from '../components/ui'
 
-// Display labels for the stored method values (same words as the form's
-// <option> labels below).
-const METHOD_LABELS: Record<string, string> = {
-  cash: 'ငွေသား',
-  kpay: 'KBZPay',
-  wave: 'WavePay',
-  kbzpay: 'KBZPay',
-  wavepay: 'WavePay',
-  bank: 'ဘဏ်',
-}
-
-// The kind column (regular vs old-debt collection) is not in lib/types
-// AgentPayment yet, so the page reads it locally like other pages do for
-// later-migration columns.
 type PaymentKind = 'regular' | 'old_debt'
 
 interface PaymentRow extends AgentPayment {
   kind: PaymentKind | null
+  pair_id?: string | null
+  visitSplit?: AgentVisitSplit | null
 }
+
+const PAYMENT_SELECT_COLS =
+  'id, payment_date, agent_id, agent_name, amount, method, kind, notes, change_reason, created_by, received_by, source_entry_id, pair_id, created_at, updated_at'
+
+const AGENT_ENTRY_SELECT_COLS =
+  'id, entry_date, agent_id, agent_name, amount_collected, created_by, received_by, created_at, updated_at'
 
 function kindChip(r: PaymentRow) {
   if (r.kind !== 'old_debt') return null
@@ -62,66 +99,61 @@ function kindChip(r: PaymentRow) {
   )
 }
 
-const MONTH_NAMES = [
-  'ဇန်နဝါရီ', 'ဖေဖော်ဝါရီ', 'မတ်', 'ဧပြီ', 'မေ', 'ဇွန်',
-  'ဇူလိုင်', 'ဩဂုတ်', 'စက်တင်ဘာ', 'အောက်တိုဘာ', 'နိုဝင်ဘာ', 'ဒီဇင်ဘာ',
-]
-
-/**
- * Month filter options: "all" + every month from the 2020-01 floor through
- * next month, newest first. The business keeps ALL history, so any past
- * month must stay reachable in this selector.
- */
-function monthOptions(): { value: string; label: string }[] {
-  const [y, m] = todayYangon().split('-').map(Number)
-  const out: { value: string; label: string }[] = [{ value: 'all', label: 'အားလုံး' }]
-  let yy = y
-  let mm = m + 1
-  if (mm === 13) {
-    mm = 1
-    yy += 1
-  }
-  while (yy > 2020 || (yy === 2020 && mm >= 1)) {
-    out.push({
-      value: `${yy}-${String(mm).padStart(2, '0')}`,
-      label: `${MONTH_NAMES[mm - 1]} ${yy}`,
-    })
-    mm -= 1
-    if (mm === 0) {
-      mm = 12
-      yy -= 1
-    }
-  }
-  return out
+function linkedBadge(r: PaymentRow) {
+  if (!r.source_entry_id) return null
+  return (
+    <span className="ml-2 rounded-full bg-stone-200/80 px-2 py-0.5 align-middle text-xs font-medium text-stone-700 dark:bg-neutral-700 dark:text-neutral-200">
+      ရေပို့မှတ်တမ်းမှ
+    </span>
+  )
 }
 
 export default function PaymentsPage() {
   const { profile, isPrimaryOwner, isOM, isStaffPlus } = useAuth()
+  const [searchParams] = useSearchParams()
   const canWrite = isStaffPlus
   const isAgent = !canWrite && profile?.role === 'agent'
-  // Rule A (migration 0045, enforced in RLS): owner/manager (co_owner counts
-  // as manager) may edit/delete any row, staff only rows they created.
-  const canEditRow = (r: PaymentRow) => isOM || r.created_by === profile?.id
   const myAgentId = profile?.agent_id ?? null
+  const userId = profile?.id ?? null
+  const isOwner = isPrimaryOwner
+
+  // Rule A (migration 0045, enforced in RLS): OM may edit/delete any row,
+  // staff only rows they created.
+  const canEditRow = useCallback(
+    (r: PaymentRow) => isOM || r.created_by === userId,
+    [isOM, userId],
+  )
+
+  // Live Yangon date state refreshed on visibility return (U9/P8).
+  const [todayYmd, setTodayYmd] = useState(() => todayYangon())
+  const todayRef = useRef(todayYmd)
+  todayRef.current = todayYmd
+
+  // Reference data (loaded once on mount / explicit retry — U11/P17).
   const [agents, setAgents] = useState<Agent[]>([])
   const [directory, setDirectory] = useState<StaffDirectory | null>(null)
+  const [lockedMonths, setLockedMonths] = useState<Set<string>>(new Set())
+  const [refError, setRefError] = useState<string | null>(null)
+
+  // Payments list state + server-side filter (U8/U11/U16).
   const [rows, setRows] = useState<PaymentRow[]>([])
   const [monthFilter, setMonthFilter] = useState(() => todayYangon().slice(0, 7))
+  const [todayOnly, setTodayOnly] = useState(false)
   const [shown, setShown] = useState(200)
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const reqIdRef = useRef(0)
+
   const [msg, setMsg] = useState<string | null>(null)
   const [saveNotice, setSaveNotice] = useState<string | null>(null)
   const [rowMsg, setRowMsg] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+
+  // Delete dialog state + sibling pair info (M3, U6/P12).
   const [confirmId, setConfirmId] = useState<string | null>(null)
   const [deleteReason, setDeleteReason] = useState('')
 
-  // Same-day edit form (one row at a time), mirroring EntriesPage.
-  // eKind is NOT editable (no selector in the edit form): a row keeps
-  // the kind the auto-split gave it at creation, and saveEdit sends it
-  // back unchanged. Kind never affects the balance, and re-splitting on
-  // edit would fight the paired-row structure the add form creates —
-  // corrections change amounts/method/receiver/notes only.
+  // Inline edit state + balance & abnormal-amount confirmation (U6/P10/P12).
   const [editId, setEditId] = useState<string | null>(null)
   const [eAmount, setEAmount] = useState('')
   const [eMethod, setEMethod] = useState('cash')
@@ -129,38 +161,79 @@ export default function PaymentsPage() {
   const [eReceivedBy, setEReceivedBy] = useState('')
   const [eNotes, setENotes] = useState('')
   const [eReason, setEReason] = useState('')
+  const [editBalance, setEditBalance] = useState<number | null>(null)
+  const [editBalanceLoading, setEditBalanceLoading] = useState(false)
+  const [editConfirming, setEditConfirming] = useState(false)
 
-  const [agentId, setAgentId] = useState('')
+  // Add form state.
+  const initialAgentParam = searchParams.get('agent') ?? ''
+  const [agentId, setAgentId] = useState(initialAgentParam)
+  const [agentQuery, setAgentQuery] = useState('')
   const [amount, setAmount] = useState('')
   const [method, setMethod] = useState('cash')
-  // The selected agent's CURRENT balance (agent_outstanding RPC), shown
-  // in the form and used to preview the auto-split. There is deliberately
-  // NO kind field any more (owner-approved, 2026-11-20): the app labels
-  // the money itself — debt part 'old_debt', the rest 'regular' — so the
-  // form is just agent → amount → save. null = not loaded yet (or the RPC
-  // failed); the save path re-reads the balance fresh, so a stale preview
-  // can never mislabel money. balanceTick forces a re-read after each
-  // save (the agent stays selected across saves).
   const [agentBalance, setAgentBalance] = useState<number | null>(null)
+  const [balanceState, setBalanceState] = useState<'idle' | 'loading' | 'loaded' | 'error'>('idle')
   const [balanceTick, setBalanceTick] = useState(0)
-  // Who physically received the cash (0041). '' means "me" — the
-  // current user is the default receiver and is sent explicitly.
+  const [hasDeliveryToday, setHasDeliveryToday] = useState(false)
   const [receivedBy, setReceivedBy] = useState('')
   const [notes, setNotes] = useState('')
-  // Owner-only backdating (same exception as EntriesPage): only the primary
-  // owner sees a date field; every other role's payments are dated today.
-  const isOwner = isPrimaryOwner
-  const [payDate, setPayDate] = useState(todayYangon())
+  const [payDate, setPayDate] = useState(() => todayYangon())
   const [confirming, setConfirming] = useState(false)
+  const [dupWarning, setDupWarning] = useState<string | null>(null)
+  const [dupChecking, setDupChecking] = useState(false)
+  const [draftRequestId, setDraftRequestId] = useState(() => generateClientRequestId())
+  const confirmPanelRef = useRef<HTMLDivElement | null>(null)
+
+  // Per-user offline payment queue (U5/P9).
+  const [queuedItems, setQueuedItems] = useState<QueuedPayment[]>([])
+  const [flushingQueue, setFlushingQueue] = useState(false)
+
+  const refreshQueue = useCallback(() => {
+    setQueuedItems(peekAllPayments(userId))
+  }, [userId])
+
+  useEffect(() => {
+    refreshQueue()
+  }, [refreshQueue])
+
+  // Refresh Yangon date on resume (visibilitychange) so owner max-date &
+  // default payDate never go stale across midnight (U9/P8).
+  useEffect(() => {
+    function onVis() {
+      if (document.visibilityState !== 'visible') return
+      const nowYmd = todayYangon()
+      if (nowYmd !== todayRef.current) {
+        const prevToday = todayRef.current
+        setTodayYmd(nowYmd)
+        setPayDate((cur) => (cur === prevToday || !cur ? nowYmd : cur))
+      }
+    }
+    document.addEventListener('visibilitychange', onVis)
+    return () => document.removeEventListener('visibilitychange', onVis)
+  }, [])
 
   const agentName = useMemo(() => {
     const m = new Map(agents.map((a) => [a.id, a.name]))
     return (id: string) => m.get(id) ?? '—'
   }, [agents])
 
-  // Receiver options for the form: active staff from the directory,
-  // with the current user always present (they are the default) even
-  // if the directory fetch failed.
+  // U10 (P15): Agent picker includes active + paused (နားထား), sorted by code,
+  // excluding closed/archived agents, with search filter.
+  const pickerAgents = useMemo(
+    () => filterPaymentAgents(agents, agentQuery),
+    [agents, agentQuery],
+  )
+  const selectedAgent = useMemo(
+    () => agents.find((a) => a.id === agentId) ?? null,
+    [agents, agentId],
+  )
+  const pickerAgentsWithSelected = useMemo(() => {
+    if (!selectedAgent) return pickerAgents
+    if (pickerAgents.some((a) => a.id === selectedAgent.id)) return pickerAgents
+    if (selectedAgent.closed_at || selectedAgent.archived_at) return pickerAgents
+    return [selectedAgent, ...pickerAgents]
+  }, [pickerAgents, selectedAgent])
+
   const receiverOptions = useMemo(() => {
     const opts = directory?.active ?? []
     if (profile && !opts.some((o) => o.id === profile.id)) {
@@ -168,115 +241,270 @@ export default function PaymentsPage() {
     }
     return opts
   }, [directory, profile])
-  const chosenReceiverId = receivedBy || profile?.id || ''
+
+  const chosenReceiverId = receivedBy || userId || ''
   const chosenReceiverName =
     receiverOptions.find((o) => o.id === chosenReceiverId)?.name ??
     (profile ? personName(profile) : '—')
-
-  const filteredRows = useMemo(
-    () =>
-      monthFilter === 'all'
-        ? rows
-        : rows.filter((r) => r.payment_date.startsWith(monthFilter)),
-    [rows, monthFilter],
+  const receiverDiffersFromMe = Boolean(
+    chosenReceiverId && userId && chosenReceiverId !== userId,
   )
-  const visibleRows = filteredRows.slice(0, shown)
 
-  const load = useCallback(async () => {
-    setLoading(true)
-    const [{ data: ag }, pm, dir] = await Promise.all([
-      supabase.from('agents').select('*').order('created_at'),
-      fetchAll<PaymentRow>((from, to) =>
-        supabase
-          .from('agent_payments')
-          .select('*')
-          .order('created_at', { ascending: false })
-          .range(from, to),
-      ),
-      fetchStaffDirectory(),
-    ])
-    setAgents((ag ?? []) as Agent[])
-    setDirectory(dir)
-    if (isAgent && myAgentId) {
-      // Agent view only (owner's decision): an agent sees ALL of his
-      // payments in this one list. Cash paid together with a delivery
-      // lives on the entry itself (daily_entries.amount_collected), not
-      // in agent_payments, so merge those in as display-only rows
-      // labelled "paid together with the delivery record". An 'old_debt'
-      // payment recorded in the same visit is different money and stays
-      // its own row — nothing is merged or deduped. The synthetic rows
-      // can never reach edit/delete: rowButtons/rowPanel are gated by
-      // canWrite (agents are read-only) and their `entry:` ids match no
-      // agent_payments row.
-      const entries = await fetchAll<DailyEntry>((from, to) =>
-        supabase
-          .from('daily_entries')
-          .select('*')
-          .eq('agent_id', myAgentId)
-          .gt('amount_collected', 0)
-          .order('created_at', { ascending: false })
-          .range(from, to),
+  const monthOpts = useMemo(
+    () => buildPaymentMonthOptions(todayYmd.slice(0, 7)),
+    [todayYmd],
+  )
+
+  // Split loading (U11/P17): reference data loads once on mount (or retry).
+  const loadRefs = useCallback(async () => {
+    setRefError(null)
+    try {
+      const [{ data: ag, error: agErr }, dir, { data: locks, error: lockErr }] =
+        await Promise.all([
+          supabase
+            .from('agents')
+            .select('id, code, name, active, closed_at, archived_at, created_at')
+            .order('created_at'),
+          fetchStaffDirectory(),
+          supabase.from('month_locks').select('month'),
+        ])
+      if (agErr) throw new Error(agErr.message)
+      if (lockErr) throw new Error(lockErr.message)
+      setAgents((ag ?? []) as Agent[])
+      setDirectory(dir)
+      setLockedMonths(
+        new Set(((locks ?? []) as { month: string }[]).map((l) => l.month.slice(0, 7))),
       )
-      const entryRows: PaymentRow[] = entries.map((e) => ({
-        id: `entry:${e.id}`,
-        payment_date: e.entry_date,
-        agent_id: e.agent_id,
-        agent_name: e.agent_name,
-        amount: e.amount_collected,
-        method: 'cash',
-        change_reason: null,
-        notes: 'ရေပို့မှတ်တမ်းနှင့်အတူ ပေးချေသည်',
-        created_by: e.created_by,
-        received_by: e.received_by,
-        // Display-only row built FROM this entry, so the entry is its
-        // source (0047 field); the row is never written back.
-        source_entry_id: e.id,
-        created_at: e.created_at,
-        updated_at: e.updated_at,
-        kind: null,
-      }))
-      setRows(
-        [...pm, ...entryRows].sort(
-          (a, b) =>
-            b.payment_date.localeCompare(a.payment_date) ||
-            b.created_at.localeCompare(a.created_at),
-        ),
-      )
-    } else {
-      setRows(pm)
+    } catch (err) {
+      setRefError(friendlyError(err))
     }
-    setLoading(false)
-  }, [isAgent, myAgentId])
+  }, [])
 
   useEffect(() => {
-    load()
-  }, [load])
+    loadRefs()
+  }, [loadRefs])
 
-  // Keep the selected agent's balance current for the form's info line
-  // and the auto-split preview (same pattern as EntriesPage).
+  // Payments list fetch (U8/U11/U16): server-side date filter + explicit columns
+  // + try/catch + monotonic request-sequence guard.
+  const loadPayments = useCallback(async () => {
+    const myReq = ++reqIdRef.current
+    setLoading(true)
+    setLoadError(null)
+    try {
+      const dateBounds = todayOnly
+        ? { from: todayYmd, to: todayYmd }
+        : monthFilter !== 'all'
+          ? monthDateBounds(monthFilter)
+          : null
+
+      const pm = await fetchAll<PaymentRow>((from, to) => {
+        let q = supabase
+          .from('agent_payments')
+          .select(PAYMENT_SELECT_COLS)
+          .order('payment_date', { ascending: false })
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: false })
+        if (dateBounds) {
+          q = q.gte('payment_date', dateBounds.from).lte('payment_date', dateBounds.to)
+        }
+        return q.range(from, to)
+      })
+
+      if (isAgent && myAgentId) {
+        const entries = await fetchAll<DailyEntry>((from, to) => {
+          let q = supabase
+            .from('daily_entries')
+            .select(AGENT_ENTRY_SELECT_COLS)
+            .eq('agent_id', myAgentId)
+            .gt('amount_collected', 0)
+            .order('entry_date', { ascending: false })
+            .order('created_at', { ascending: false })
+            .order('id', { ascending: false })
+          if (dateBounds) {
+            q = q.gte('entry_date', dateBounds.from).lte('entry_date', dateBounds.to)
+          }
+          return q.range(from, to)
+        })
+        if (myReq !== reqIdRef.current) return
+        const entryRows: PaymentRow[] = entries.map((e) => ({
+          id: `entry:${e.id}`,
+          payment_date: e.entry_date,
+          agent_id: e.agent_id,
+          agent_name: e.agent_name,
+          amount: e.amount_collected,
+          method: 'cash',
+          change_reason: null,
+          notes: 'ရေပို့မှတ်တမ်းနှင့်အတူ ပေးချေသည်',
+          created_by: e.created_by,
+          received_by: e.received_by,
+          source_entry_id: e.id,
+          pair_id: null,
+          created_at: e.created_at,
+          updated_at: e.updated_at,
+          kind: null,
+        }))
+        // U4 (P5): Merge each delivery visit's synthetic entry row with its
+        // linked agent_payments rows into ONE display row + split sub-line.
+        const merged = mergeAgentVisitRows([...pm, ...entryRows]).map(
+          ({ row, visitSplit }) => ({ ...row, visitSplit }),
+        )
+        setRows(merged)
+      } else {
+        if (myReq !== reqIdRef.current) return
+        setRows(pm)
+      }
+    } catch (err) {
+      if (myReq !== reqIdRef.current) return
+      setLoadError(friendlyError(err))
+    } finally {
+      if (myReq === reqIdRef.current) {
+        setLoading(false)
+      }
+    }
+  }, [isAgent, myAgentId, monthFilter, todayOnly, todayYmd])
+
+  useEffect(() => {
+    loadPayments()
+  }, [loadPayments])
+
+  // Flush current user's offline payment queue on mount & reconnect (U5/P9).
+  const flushQueue = useCallback(
+    async (retryBlocked = false) => {
+      if (!canWrite || !userId || flushingQueue) return
+      const pendingOrBlocked = peekAllPayments(userId)
+      if (pendingOrBlocked.length === 0) return
+      if (!retryBlocked && !pendingOrBlocked.some((q) => q.status === 'pending')) return
+      setFlushingQueue(true)
+      try {
+        const res = await flushPaymentQueueWithRpc(
+          async (args) => {
+            const { error } = await supabase.rpc('create_standalone_payment', args)
+            return { error }
+          },
+          friendlyError,
+          {
+            userId,
+            retryBlocked,
+            checkDuplicate: async (item) => {
+              const { data, error } = await supabase.rpc(
+                'check_recent_duplicate_payment_any',
+                {
+                  p_agent_id: item.payload.agent_id,
+                  p_amount: item.payload.amount,
+                  p_payment_date: item.payload.payment_date,
+                },
+              )
+              if (error) return null
+              const first = (Array.isArray(data) ? data[0] : data) as
+                | { found?: boolean; created_at?: string; creator_display?: string | null }
+                | null
+              if (first?.found && first.created_at) {
+                return formatCrossStaffPaymentDuplicateWarning(
+                  { created_at: first.created_at, creator_display: first.creator_display },
+                  item.agent_name ?? agentName(item.payload.agent_id),
+                  item.payload.amount,
+                )
+              }
+              return null
+            },
+          },
+        )
+        refreshQueue()
+        if (res.sent > 0) {
+          setSaveNotice(`အော့ဖ်လိုင်း ငွေကောက်ခံမှု ${res.sent} ခု တင်ပြီးပါပြီ`)
+          setBalanceTick((t) => t + 1)
+          await loadPayments()
+        }
+      } finally {
+        setFlushingQueue(false)
+      }
+    },
+    [canWrite, userId, flushingQueue, agentName, refreshQueue, loadPayments],
+  )
+
+  useEffect(() => {
+    if (!canWrite || !userId) return
+    flushQueue(false)
+    const onOnline = () => flushQueue(false)
+    window.addEventListener('online', onOnline)
+    return () => window.removeEventListener('online', onOnline)
+  }, [canWrite, userId, flushQueue])
+
+  // Selected agent's balance (fail-closed — U3/P4).
   useEffect(() => {
     if (!agentId) {
       setAgentBalance(null)
+      setBalanceState('idle')
       return
     }
     let cancelled = false
+    setAgentBalance(null)
+    setBalanceState('loading')
     supabase.rpc('agent_outstanding', { p_agent: agentId }).then(({ data, error }) => {
       if (cancelled) return
-      setAgentBalance(!error && typeof data === 'number' ? data : null)
+      if (!error && typeof data === 'number') {
+        setAgentBalance(data)
+        setBalanceState('loaded')
+      } else {
+        setAgentBalance(null)
+        setBalanceState('error')
+      }
     })
     return () => {
       cancelled = true
     }
   }, [agentId, balanceTick])
 
-  const amountNum = parseMoneyInt(amount)
-  // Live preview of the auto-split against the balance loaded for the
-  // form; the save re-reads the balance fresh in Postgres inside
-  // create_standalone_payment().
-  const paySplit = splitStandalonePayment(amountNum, agentBalance ?? 0)
-  const backdateBanner = isOwner ? formatBackdateBanner(payDate, todayYangon()) : null
+  // U7 (P11): Soft delivery-cash guard — check if selected agent already has a
+  // delivery entry on the effective date (warn-not-block).
+  const effectivePayDate = isOwner ? payDate || todayYmd : todayYmd
+  useEffect(() => {
+    if (!canWrite || !agentId || !effectivePayDate) {
+      setHasDeliveryToday(false)
+      return
+    }
+    let cancelled = false
+    supabase
+      .from('daily_entries')
+      .select('id')
+      .eq('agent_id', agentId)
+      .eq('entry_date', effectivePayDate)
+      .gt('delivered_qty', 0)
+      .limit(1)
+      .then(({ data, error }) => {
+        if (cancelled) return
+        setHasDeliveryToday(!error && Array.isArray(data) && data.length > 0)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [canWrite, agentId, effectivePayDate, balanceTick])
 
-  function onAdd(e: FormEvent) {
+  // Scroll confirmation panel into view when opened (U14/P20).
+  useEffect(() => {
+    if (confirming && confirmPanelRef.current) {
+      confirmPanelRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    }
+  }, [confirming])
+
+  const amountNum = parseMoneyInt(amount)
+  const paySplit =
+    agentBalance !== null ? splitStandalonePayment(amountNum, agentBalance) : null
+  const abnormalCreate = useMemo(
+    () => checkAbnormalPayment({ amount: amountNum, currentDebt: agentBalance }),
+    [amountNum, agentBalance],
+  )
+  const backdateBanner = isOwner ? formatBackdateBanner(effectivePayDate, todayYmd) : null
+
+  const visibleRows = rows.slice(0, shown)
+  const listTotals = useMemo(() => computePaymentsListTotals(rows), [rows])
+
+  function resetDraftKey() {
+    setDraftRequestId(generateClientRequestId())
+    setDupWarning(null)
+  }
+
+  async function onAdd(e: FormEvent) {
     e.preventDefault()
     if (busy) return
     setMsg(null)
@@ -289,66 +517,162 @@ export default function PaymentsPage() {
       setMsg('ပမာဏ ထည့်ပါ')
       return
     }
+    setDupWarning(null)
     setConfirming(true)
+
+    // U5/M2: Cross-staff 15-min duplicate check (warn-not-block).
+    setDupChecking(true)
+    try {
+      const { data, error } = await supabase.rpc('check_recent_duplicate_payment_any', {
+        p_agent_id: agentId,
+        p_amount: amountNum,
+        p_payment_date: effectivePayDate,
+      })
+      if (!error) {
+        const first = (Array.isArray(data) ? data[0] : data) as
+          | { found?: boolean; created_at?: string; creator_display?: string | null }
+          | null
+        if (first?.found && first.created_at) {
+          setDupWarning(
+            formatCrossStaffPaymentDuplicateWarning(
+              { created_at: first.created_at, creator_display: first.creator_display },
+              agentName(agentId),
+              amountNum,
+            ),
+          )
+        }
+      }
+    } catch {
+      /* offline or transient error — do not block confirmation */
+    } finally {
+      setDupChecking(false)
+    }
   }
 
   async function doInsert() {
     if (busy) return
+    if (agentBalance === null) return
     setBusy(true)
     setMsg(null)
     setSaveNotice(null)
-    const date = isOwner ? payDate || todayYangon() : todayYangon()
-    // Atomic standalone payment split RPC (migration 0054): computes the
-    // live old_debt / regular split in Postgres inside one transaction and
-    // emits one OM notice + one agent receipt with the resulting balance.
-    const { data, error } = await supabase.rpc('create_standalone_payment', {
-      p_agent_id: agentId,
-      p_amount: amountNum,
-      p_method: method,
-      p_received_by: receivedBy || profile?.id || null,
-      p_notes: notes.trim() || null,
-      p_payment_date: date,
-    })
-    if (error) {
-      setMsg(friendlyError(error))
+    const date = effectivePayDate
+    const receiverId = receivedBy || userId || null
+    const cleanNotes = notes.trim() || null
+    const savedAgentName = agentName(agentId)
+
+    try {
+      const { data, error } = await supabase.rpc('create_standalone_payment', {
+        p_agent_id: agentId,
+        p_amount: amountNum,
+        p_method: method,
+        p_received_by: receiverId,
+        p_notes: cleanNotes,
+        p_payment_date: date,
+        p_client_request_id: draftRequestId,
+      })
+      if (error) {
+        if (isNetworkError(error) && userId) {
+          enqueuePayment(
+            {
+              payment_date: date,
+              agent_id: agentId,
+              amount: amountNum,
+              method,
+              received_by: receiverId,
+              notes: cleanNotes,
+              created_by: userId,
+              client_request_id: draftRequestId,
+            },
+            { agent_name: savedAgentName },
+            userId,
+          )
+          refreshQueue()
+          setSaveNotice(
+            `အင်တာနက် မရှိသဖြင့် ယာယီသိမ်းထားပါပြီ — ${savedAgentName} · ${formatMMK(amountNum)} (လိုင်းပြန်ရလျှင် အလိုအလျောက် တင်ပါမည်)`,
+          )
+          setAgentId('')
+          setAgentQuery('')
+          setAmount('')
+          setNotes('')
+          setReceivedBy(userId ?? '')
+          setPayDate(todayYangon())
+          setConfirming(false)
+          resetDraftKey()
+          setBusy(false)
+          return
+        }
+        setMsg(friendlyError(error))
+        setConfirming(false)
+        setBusy(false)
+        return
+      }
+
+      const res = (data ?? {}) as {
+        amount?: number
+        debt_part?: number
+        rest_part?: number
+        new_outstanding?: number
+      }
+      const savedAmt = Number(res.amount ?? amountNum)
+      const debtPart = Number(res.debt_part ?? 0)
+      const restPart = Number(res.rest_part ?? 0)
+      const newOut = Number(res.new_outstanding ?? 0)
+      const splitSummary = formatPaymentSplitSummary(debtPart, restPart)
+      const balSummary =
+        newOut > 0
+          ? `ကြွေးကျန် ${formatMMK(newOut)}`
+          : newOut < 0
+            ? `ကျန် 0 ကျပ် (ပိုပေးထားငွေ ${formatMMK(-newOut)})`
+            : 'ကျန် 0 ကျပ်'
+      setSaveNotice(
+        `သိမ်းပြီးပါပြီ — ${savedAgentName} · ${formatMMK(savedAmt)} (${splitSummary}) · ${balSummary}`,
+      )
+      // U7 (P11): Reset receiver back to logged-in user after every successful save.
+      setAgentId('')
+      setAgentQuery('')
+      setAmount('')
+      setNotes('')
+      setReceivedBy(userId ?? '')
+      setPayDate(todayYangon())
       setConfirming(false)
+      resetDraftKey()
+      setBalanceTick((t) => t + 1)
+      await loadPayments()
+    } catch (err) {
+      if (isNetworkError(err) && userId) {
+        enqueuePayment(
+          {
+            payment_date: date,
+            agent_id: agentId,
+            amount: amountNum,
+            method,
+            received_by: receiverId,
+            notes: cleanNotes,
+            created_by: userId,
+            client_request_id: draftRequestId,
+          },
+          { agent_name: savedAgentName },
+          userId,
+        )
+        refreshQueue()
+        setSaveNotice(
+          `အင်တာနက် မရှိသဖြင့် ယာယီသိမ်းထားပါပြီ — ${savedAgentName} · ${formatMMK(amountNum)} (လိုင်းပြန်ရလျှင် အလိုအလျောက် တင်ပါမည်)`,
+        )
+        setAgentId('')
+        setAgentQuery('')
+        setAmount('')
+        setNotes('')
+        setReceivedBy(userId ?? '')
+        setPayDate(todayYangon())
+        setConfirming(false)
+        resetDraftKey()
+      } else {
+        setMsg(friendlyError(err))
+        setConfirming(false)
+      }
+    } finally {
       setBusy(false)
-      return
     }
-    const res = (data ?? {}) as {
-      amount?: number
-      debt_part?: number
-      rest_part?: number
-      new_outstanding?: number
-    }
-    const savedAmt = Number(res.amount ?? amountNum)
-    const debtPart = Number(res.debt_part ?? 0)
-    const restPart = Number(res.rest_part ?? 0)
-    const newOut = Number(res.new_outstanding ?? 0)
-    const splitSummary =
-      debtPart > 0 && restPart > 0
-        ? `ကြွေးဟောင်း ${formatMMK(debtPart)} + ပိုပေးငွေ ${formatMMK(restPart)}`
-        : debtPart > 0
-          ? `ကြွေးဟောင်း ${formatMMK(debtPart)}`
-          : `ပုံမှန် ကောက်ငွေ ${formatMMK(restPart)}`
-    const balSummary =
-      newOut > 0
-        ? `ကျန် ${formatMMK(newOut)}`
-        : newOut < 0
-          ? `ကျန် 0 ကျပ် (ပိုပေးထားငွေ ${formatMMK(-newOut)})`
-          : 'ကျန် 0 ကျပ်'
-    setSaveNotice(
-      `သိမ်းပြီးပါပြီ — ${agentName(agentId)} · ${formatMMK(savedAmt)} (${splitSummary}) · ${balSummary}`,
-    )
-    // Part 3I: reset agent selection after save; keep received_by as-is.
-    setAgentId('')
-    setAmount('')
-    setNotes('')
-    setPayDate(todayYangon())
-    setConfirming(false)
-    setBalanceTick((t) => t + 1)
-    await load()
-    setBusy(false)
   }
 
   function startEdit(row: PaymentRow) {
@@ -360,12 +684,25 @@ export default function PaymentsPage() {
     setEAmount(String(row.amount))
     setEMethod(row.method)
     setEKind(row.kind === 'old_debt' ? 'old_debt' : 'regular')
-    setEReceivedBy(row.received_by ?? row.created_by ?? profile?.id ?? '')
+    setEReceivedBy(row.received_by ?? row.created_by ?? userId ?? '')
     setENotes(row.notes ?? '')
     setEReason('')
+    setEditConfirming(false)
+    setEditBalance(null)
+    if (row.agent_id) {
+      setEditBalanceLoading(true)
+      supabase
+        .rpc('agent_outstanding', { p_agent: row.agent_id })
+        .then(({ data, error }) => {
+          setEditBalance(!error && typeof data === 'number' ? data : null)
+          setEditBalanceLoading(false)
+        })
+    } else {
+      setEditBalanceLoading(false)
+    }
   }
 
-  async function saveEdit(row: PaymentRow) {
+  async function saveEdit(row: PaymentRow, bypassAbnormalGate = false) {
     if (busy) return
     const reason = eReason.trim()
     if (reason.length < 2) {
@@ -377,6 +714,19 @@ export default function PaymentsPage() {
       setRowMsg('ပမာဏ ထည့်ပါ')
       return
     }
+    // U6 (P10): Abnormal-amount guard on edit requires explicit confirmation step.
+    const editDebtBeforeRow =
+      editBalance !== null ? editBalance + row.amount : null
+    const abnormalEdit = checkAbnormalPayment({
+      amount: newAmount,
+      currentDebt: editDebtBeforeRow,
+    })
+    if (abnormalEdit.abnormal && !bypassAbnormalGate) {
+      setRowMsg(null)
+      setEditConfirming(true)
+      return
+    }
+
     setBusy(true)
     setRowMsg(null)
     const { error } = await supabase
@@ -392,16 +742,19 @@ export default function PaymentsPage() {
       .eq('id', row.id)
     if (error) {
       setRowMsg(friendlyError(error))
+      setEditConfirming(false)
       setBusy(false)
       return
     }
     setEditId(null)
+    setEditConfirming(false)
     setRowMsg(null)
     setBalanceTick((t) => t + 1)
-    await load()
+    await loadPayments()
     setBusy(false)
   }
 
+  // M3 (P6): Atomic single-RPC delete via delete_agent_payment().
   async function onDelete(row: PaymentRow) {
     if (busy) return
     const reason = deleteReason.trim()
@@ -411,18 +764,10 @@ export default function PaymentsPage() {
     }
     setBusy(true)
     setRowMsg(null)
-    // Stamp the reason first so the audit before-image of the delete
-    // carries why the row was removed.
-    const { error: stampError } = await supabase
-      .from('agent_payments')
-      .update({ change_reason: reason })
-      .eq('id', row.id)
-    if (stampError) {
-      setRowMsg(friendlyError(stampError))
-      setBusy(false)
-      return
-    }
-    const { error } = await supabase.from('agent_payments').delete().eq('id', row.id)
+    const { error } = await supabase.rpc('delete_agent_payment', {
+      p_payment_id: row.id,
+      p_reason: reason,
+    })
     if (error) {
       setRowMsg(friendlyError(error))
       setBusy(false)
@@ -432,30 +777,51 @@ export default function PaymentsPage() {
     setDeleteReason('')
     setRowMsg(null)
     setBalanceTick((t) => t + 1)
-    await load()
+    await loadPayments()
     setBusy(false)
   }
 
-  // --- Row pieces shared by the card list (phone/tablet) and the table
-  // (desktop), following EntriesPage's pattern. ------------------------------
+  function displayAgent(r: PaymentRow): string {
+    return r.agent_name || agentName(r.agent_id)
+  }
+
+  // --- Row pieces shared by card list (phone/tablet) and table (desktop). ---
 
   function rowButtons(r: PaymentRow) {
-    if (
-      !canWrite ||
-      r.id.startsWith('entry:') ||
-      !canEditRow(r) ||
-      !isTodayYangon(r.created_at) ||
-      editId === r.id ||
-      confirmId === r.id
-    ) {
+    if (!canWrite || r.id.startsWith('entry:') || editId === r.id || confirmId === r.id) {
       return null
     }
-    // Entry-spawned payments (0047 link) are managed atomically via the
-    // delivery entry on EntriesPage so the pair can never drift out of sync.
     if (r.source_entry_id) {
+      if (isTodayYangon(r.created_at) && canEditRow(r)) {
+        return (
+          <span className="text-xs text-stone-500 dark:text-neutral-400">
+            ရေပို့မှတ်တမ်းနှင့် တွဲထားသည် — ပို့ဆောင်မှု မှတ်တမ်းမှ ပြင်/ဖျက်ပါ
+          </span>
+        )
+      }
       return (
-        <span className="text-xs text-stone-500 dark:text-neutral-400">
-          ရေပို့မှတ်တမ်းနှင့် တွဲထားသည် — ပို့ဆောင်မှု မှတ်တမ်းမှ ပြင်/ဖျက်ပါ
+        <span className="inline-flex items-center gap-1 rounded-full bg-stone-100 px-2.5 py-1 text-xs text-stone-500 dark:bg-neutral-800 dark:text-neutral-400">
+          ပိတ်ထား · ရေပို့မှတ်တမ်းမှ
+        </span>
+      )
+    }
+    const lockReason = getPaymentLockReason({
+      canWrite,
+      isOwnerManager: isOM,
+      userId,
+      rowCreatedBy: r.created_by,
+      rowCreatedYmdYangon: new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Yangon',
+      }).format(new Date(r.created_at)),
+      rowPaymentDate: r.payment_date,
+      rowSourceEntryId: r.source_entry_id ?? null,
+      lockedMonths,
+      todayYmd,
+    })
+    if (lockReason) {
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full bg-stone-100 px-2.5 py-1 text-xs text-stone-500 dark:bg-neutral-800 dark:text-neutral-400">
+          ပိတ်ထား · {lockReason}
         </span>
       )
     }
@@ -464,7 +830,7 @@ export default function PaymentsPage() {
         <button
           type="button"
           onClick={() => startEdit(r)}
-          className="inline-flex min-h-[40px] items-center rounded-lg bg-brand-50 px-3.5 font-medium text-brand-700 transition active:scale-[0.98] dark:bg-brand-950/50 dark:text-brand-300"
+          className="inline-flex min-h-[44px] items-center rounded-lg bg-brand-50 px-3.5 font-medium text-brand-700 transition active:scale-[0.98] dark:bg-brand-950/50 dark:text-brand-300"
         >
           ပြင်ရန်
         </button>
@@ -472,11 +838,12 @@ export default function PaymentsPage() {
           type="button"
           onClick={() => {
             setEditId(null)
+            setEditConfirming(false)
             setConfirmId(r.id)
             setDeleteReason('')
             setRowMsg(null)
           }}
-          className="inline-flex min-h-[40px] items-center rounded-lg bg-red-50 px-3.5 font-medium text-red-600 transition active:scale-[0.98] dark:bg-red-950/40 dark:text-red-400"
+          className="inline-flex min-h-[44px] items-center rounded-lg bg-red-50 px-3.5 font-medium text-red-600 transition active:scale-[0.98] dark:bg-red-950/40 dark:text-red-400"
         >
           ဖျက်ရန်
         </button>
@@ -494,9 +861,16 @@ export default function PaymentsPage() {
     ) {
       return null
     }
+    const sibling = findPairSibling(rows, r)
+
     if (confirmId === r.id) {
       return (
         <div className="space-y-2 rounded-xl border border-red-200 bg-red-50/60 p-3 dark:border-red-900 dark:bg-red-950/20">
+          {sibling && (
+            <p className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-medium text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+              ⚠️ {formatSiblingWarning(sibling)}
+            </p>
+          )}
           <input
             value={deleteReason}
             onChange={(e) => setDeleteReason(e.target.value)}
@@ -526,6 +900,7 @@ export default function PaymentsPage() {
         </div>
       )
     }
+
     if (editId === r.id) {
       const editReceiverOptions =
         eReceivedBy && !receiverOptions.some((o) => o.id === eReceivedBy)
@@ -546,6 +921,17 @@ export default function PaymentsPage() {
           : '—'
       const origRecId = r.received_by ?? r.created_by ?? ''
       const eAmountNum = parseMoneyInt(eAmount)
+      const editResultingBal = computePaymentEditResultingBalance(
+        editBalance,
+        r.amount,
+        eAmountNum,
+      )
+      const editDebtBeforeRow =
+        editBalance !== null ? editBalance + r.amount : null
+      const abnormalEdit = checkAbnormalPayment({
+        amount: eAmountNum,
+        currentDebt: editDebtBeforeRow,
+      })
       const editDiff = buildEditDiff([
         {
           label: 'လက်ခံသူ',
@@ -563,7 +949,7 @@ export default function PaymentsPage() {
           label: 'နည်းလမ်း',
           before: r.method,
           after: eMethod,
-          format: (v) => METHOD_LABELS[String(v)] ?? String(v ?? '—'),
+          format: (v) => PAYMENT_METHOD_LABELS[String(v)] ?? String(v ?? '—'),
         },
         {
           label: 'မှတ်ချက်',
@@ -579,13 +965,21 @@ export default function PaymentsPage() {
               {kindChip(r)}
             </div>
             <div className="text-xs text-stone-500 dark:text-neutral-400">
-              ကိုယ်စားလှယ်: {agentName(r.agent_id)} (ပြောင်း၍ မရပါ)
+              ကိုယ်စားလှယ်: {displayAgent(r)} (ပြောင်း၍ မရပါ)
             </div>
           </div>
+          {sibling && (
+            <p className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-medium text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+              ⚠️ {formatSiblingWarning(sibling)}
+            </p>
+          )}
           <Field label="လက်ခံသူ">
             <select
               value={eReceivedBy}
-              onChange={(e) => setEReceivedBy(e.target.value)}
+              onChange={(e) => {
+                setEReceivedBy(e.target.value)
+                setEditConfirming(false)
+              }}
               className={inputCls}
             >
               {editReceiverOptions.map((o) => (
@@ -595,38 +989,70 @@ export default function PaymentsPage() {
               ))}
             </select>
           </Field>
-          <div className="grid grid-cols-2 gap-2">
-            <Field label="ပမာဏ (ကျပ်)">
-              <input
-                value={formatMoneyInput(eAmount)}
-                onChange={(e) => setEAmount(parseMoneyDigits(e.target.value))}
-                inputMode="numeric"
-                className={inputCls}
-              />
-            </Field>
-            <Field label="နည်းလမ်း">
-              <select
-                value={eMethod}
-                onChange={(e) => setEMethod(e.target.value)}
-                className={inputCls}
-              >
-                <option value="cash">ငွေသား</option>
-                <option value="kbzpay">KBZPay</option>
-                <option value="wavepay">WavePay</option>
-                <option value="bank">ဘဏ်</option>
-              </select>
-            </Field>
-          </div>
+          <Field label="ပမာဏ (ကျပ်)">
+            <MoneyInput
+              value={eAmount}
+              onValueChange={(digits) => {
+                setEAmount(digits)
+                setEditConfirming(false)
+              }}
+              className={inputCls}
+            />
+          </Field>
+          <Field label="နည်းလမ်း">
+            <select
+              value={eMethod}
+              onChange={(e) => {
+                setEMethod(e.target.value)
+                setEditConfirming(false)
+              }}
+              className={inputCls}
+            >
+              <option value="cash">ငွေသား</option>
+              <option value="kbzpay">KBZPay</option>
+              <option value="wavepay">WavePay</option>
+              <option value="bank">ဘဏ်</option>
+            </select>
+          </Field>
+          {/* U6 (P10): Resulting-balance preview on edit */}
+          {editBalanceLoading ? (
+            <p className="text-xs text-stone-500 dark:text-neutral-400">
+              လက်ကျန် စစ်ဆေးနေပါတယ်…
+            </p>
+          ) : editResultingBal !== null && eAmountNum > 0 ? (
+            <p
+              className={`text-xs font-medium tabular-nums ${
+                editResultingBal > 0 ? 'text-red-600 dark:text-red-400' : ''
+              }`}
+            >
+              {editResultingBal > 0
+                ? `ပြင်ပြီးရင်: ကြွေးကျန် ${formatMMK(editResultingBal)} ကျန်ပါမယ်`
+                : editResultingBal < 0
+                  ? `ပြင်ပြီးရင်: ပိုပေးထားငွေ ${formatMMK(-editResultingBal)} ဖြစ်ပါမယ်`
+                  : 'ပြင်ပြီးရင်: ကြွေးဟောင်း အကုန် ရှင်းပါမယ်'}
+            </p>
+          ) : null}
+          {abnormalEdit.abnormal && abnormalEdit.message && (
+            <p className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-medium text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+              ⚠️ {abnormalEdit.message}
+            </p>
+          )}
           <input
             value={eNotes}
-            onChange={(e) => setENotes(e.target.value)}
+            onChange={(e) => {
+              setENotes(e.target.value)
+              setEditConfirming(false)
+            }}
             placeholder="မှတ်ချက် (ရှိလျှင်)"
             className={inputCls}
           />
           <Field label="ပြင်ရသည့် အကြောင်းရင်း">
             <input
               value={eReason}
-              onChange={(e) => setEReason(e.target.value)}
+              onChange={(e) => {
+                setEReason(e.target.value)
+                setEditConfirming(false)
+              }}
               placeholder="ပြင်ရသည့် အကြောင်းအရင်း (လိုအပ်)"
               className={inputCls}
             />
@@ -649,29 +1075,55 @@ export default function PaymentsPage() {
               {rowMsg}
             </p>
           )}
-          <div className="flex flex-wrap gap-2">
-            <PrimaryButton
-              size="sm"
-              onClick={() => saveEdit(r)}
-              disabled={busy || editDiff.length === 0}
-            >
-              သိမ်းမည်
-            </PrimaryButton>
-            <SecondaryButton
-              size="sm"
-              onClick={() => {
-                setEditId(null)
-                setRowMsg(null)
-              }}
-            >
-              မလုပ်တော့ပါ
-            </SecondaryButton>
-          </div>
+          {editConfirming ? (
+            <div className="space-y-2 rounded-xl border-2 border-accent-400 bg-accent-50 p-3 text-xs dark:border-accent-700 dark:bg-amber-950/30">
+              <div className="font-bold">ပုံမှန်မဟုတ်သော ပမာဏ ဖြစ်နေပါသည် — သေချာပါသလား?</div>
+              {abnormalEdit.message && <p>{abnormalEdit.message}</p>}
+              <div className="flex flex-wrap gap-2">
+                <PrimaryButton
+                  size="sm"
+                  onClick={() => saveEdit(r, true)}
+                  disabled={busy}
+                >
+                  အတည်ပြုပြီး သိမ်းမည်
+                </PrimaryButton>
+                <SecondaryButton
+                  size="sm"
+                  onClick={() => setEditConfirming(false)}
+                >
+                  ပြန်ပြင်မည်
+                </SecondaryButton>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              <PrimaryButton
+                size="sm"
+                onClick={() => saveEdit(r)}
+                disabled={busy || editDiff.length === 0}
+              >
+                သိမ်းမည်
+              </PrimaryButton>
+              <SecondaryButton
+                size="sm"
+                onClick={() => {
+                  setEditId(null)
+                  setEditConfirming(false)
+                  setRowMsg(null)
+                }}
+              >
+                မလုပ်တော့ပါ
+              </SecondaryButton>
+            </div>
+          )}
         </div>
       )
     }
     return null
   }
+
+  const pendingQueueCount = queuedItems.filter((q) => q.status === 'pending').length
+  const blockedQueueItems = queuedItems.filter((q) => q.status === 'blocked')
 
   const thCls = 'px-3 py-3 font-medium'
   const tdCls = 'px-3 py-3 tabular-nums'
@@ -686,6 +1138,110 @@ export default function PaymentsPage() {
             : 'ကိုယ်စားလှယ်များထံမှ ကြွေးကောက် လက်ခံငွေ မှတ်ရန်'
         }
       />
+
+      {refError && (
+        <Banner
+          tone="red"
+          action={
+            <SecondaryButton size="sm" onClick={loadRefs}>
+              ပြန်စမ်းပါ
+            </SecondaryButton>
+          }
+        >
+          <span role="alert">{refError}</span>
+        </Banner>
+      )}
+
+      {canWrite && pendingQueueCount > 0 && (
+        <Banner
+          tone="amber"
+          action={
+            <SecondaryButton
+              size="sm"
+              disabled={flushingQueue}
+              onClick={() => flushQueue(false)}
+            >
+              {flushingQueue ? 'တင်နေပါတယ်…' : 'အခု တင်မည်'}
+            </SecondaryButton>
+          }
+        >
+          အော့ဖ်လိုင်း ငွေကောက်ခံမှု {pendingQueueCount} ခု တင်ရန် ကျန်နေပါတယ်
+        </Banner>
+      )}
+
+      {canWrite && blockedQueueItems.length > 0 && (
+        <div className="space-y-2 rounded-2xl border border-red-200 bg-red-50/70 p-3.5 text-sm dark:border-red-900 dark:bg-red-950/25">
+          <div className="font-semibold text-red-700 dark:text-red-300">
+            တင်မရသေးသော ငွေကောက်ခံမှုများ ({blockedQueueItems.length})
+          </div>
+          <ul className="space-y-2">
+            {blockedQueueItems.map((q) => (
+              <li
+                key={q.id}
+                className="rounded-xl border border-red-200/80 bg-white p-3 dark:border-red-900/60 dark:bg-neutral-900"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold">
+                    {q.agent_name ?? agentName(q.payload.agent_id)}
+                  </span>
+                  <span className="font-bold tabular-nums">
+                    {formatMMK(q.payload.amount)}
+                  </span>
+                </div>
+                <div className="mt-0.5 text-xs text-stone-500 dark:text-neutral-400">
+                  {q.payload.payment_date} ·{' '}
+                  {PAYMENT_METHOD_LABELS[q.payload.method] ?? q.payload.method}
+                </div>
+                {q.blocked_reason && (
+                  <p className="mt-1 text-xs text-red-600 dark:text-red-400">
+                    {q.blocked_reason}
+                  </p>
+                )}
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {q.blocked_code === 'duplicate_suspected' ? (
+                    <PrimaryButton
+                      size="sm"
+                      disabled={flushingQueue}
+                      onClick={() => {
+                        if (!userId) return
+                        markPaymentForceRetry(q.id, userId)
+                        refreshQueue()
+                        flushQueue(false)
+                      }}
+                    >
+                      ထပ်ထည့်မည်
+                    </PrimaryButton>
+                  ) : (
+                    <SecondaryButton
+                      size="sm"
+                      disabled={flushingQueue}
+                      onClick={() => {
+                        if (!userId) return
+                        markPaymentPending(q.id, userId)
+                        refreshQueue()
+                        flushQueue(false)
+                      }}
+                    >
+                      ပြန်တင်မည်
+                    </SecondaryButton>
+                  )}
+                  <DangerButton
+                    size="sm"
+                    disabled={flushingQueue}
+                    onClick={() => {
+                      if (!userId) return
+                      dismissBlockedPayment(q.id, userId)
+                      refreshQueue()
+                    }}
+                  >
+                    ဖယ်ရှားမည်
+                  </DangerButton>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {canWrite && saveNotice && (
         <Banner
@@ -708,33 +1264,61 @@ export default function PaymentsPage() {
               <input
                 type="date"
                 value={payDate}
-                max={todayYangon()}
+                max={todayYmd}
                 onChange={(e) => {
                   setPayDate(e.target.value)
                   setConfirming(false)
+                  resetDraftKey()
                 }}
                 className={inputCls}
               />
             </Field>
           )}
           {backdateBanner && <Banner tone="amber">⚠️ {backdateBanner}</Banner>}
+
+          {/* U10 (P15): Agent filter + sorted code · name dropdown incl. paused (နားထား) */}
           <Field label="ကိုယ်စားလှယ်">
+            <input
+              type="search"
+              value={agentQuery}
+              onChange={(e) => setAgentQuery(e.target.value)}
+              placeholder="ကုဒ် သို့မဟုတ် အမည် ရှာရန်…"
+              className={`${inputCls} mb-2`}
+            />
             <select
               value={agentId}
               onChange={(e) => {
                 setAgentId(e.target.value)
                 setConfirming(false)
+                resetDraftKey()
               }}
               required
               className={inputCls}
             >
               <option value="">ကိုယ်စားလှယ် ရွေးပါ</option>
-              {agents.filter((a) => a.active).map((a) => (
+              {pickerAgentsWithSelected.map((a) => (
                 <option key={a.id} value={a.id}>
-                  {a.name}
+                  {formatPaymentAgentOptionLabel(a)}
                 </option>
               ))}
             </select>
+            {agentId && balanceState === 'loading' && (
+              <span className="mt-1 block text-xs text-stone-500 dark:text-neutral-400">
+                လက်ကျန် စစ်ဆေးနေပါတယ်…
+              </span>
+            )}
+            {agentId && balanceState === 'error' && (
+              <div className="mt-1 flex items-center gap-2 text-xs text-red-600 dark:text-red-400">
+                <span>လက်ကျန် ဖတ်မရပါ</span>
+                <button
+                  type="button"
+                  onClick={() => setBalanceTick((t) => t + 1)}
+                  className="underline font-medium"
+                >
+                  ပြန်စမ်းပါ
+                </button>
+              </div>
+            )}
             {agentBalance !== null && agentBalance > 0 && (
               <span className="mt-1 block text-xs font-medium text-red-600 dark:text-red-400">
                 ကြွေးဟောင်း: {formatMMK(agentBalance)} ရှိပါတယ်
@@ -746,14 +1330,28 @@ export default function PaymentsPage() {
               </span>
             )}
           </Field>
+
+          {/* U7 (P11): Soft delivery-cash guard when agent already has delivery today */}
+          {hasDeliveryToday && (
+            <Banner tone="amber">
+              ⚠️ ဒီနေ့ ရေပို့ မှတ်တမ်း ရှိပါတယ် — ရေဖိုး ငွေကို ပို့ဆောင်မှုများ မှာပဲ ထည့်ပါ
+            </Banner>
+          )}
+
+          {/* U7 (P11): Receiver highlight + explicit non-self warning */}
           <Field label="လက်ခံသူ">
             <select
-              value={receivedBy || profile?.id || ''}
+              value={chosenReceiverId}
               onChange={(e) => {
                 setReceivedBy(e.target.value)
                 setConfirming(false)
+                resetDraftKey()
               }}
-              className={inputCls}
+              className={`${inputCls} ${
+                receiverDiffersFromMe
+                  ? 'border-amber-500 bg-amber-50/70 ring-1 ring-amber-400 dark:border-amber-600 dark:bg-amber-950/30'
+                  : ''
+              }`}
             >
               {receiverOptions.map((o) => (
                 <option key={o.id} value={o.id}>
@@ -761,67 +1359,75 @@ export default function PaymentsPage() {
                 </option>
               ))}
             </select>
+            {receiverDiffersFromMe && (
+              <span className="mt-1 block text-xs font-semibold text-amber-800 dark:text-amber-300">
+                လက်ခံသူ: {chosenReceiverName} (သင် မဟုတ်ပါ)
+              </span>
+            )}
           </Field>
-          <div className="grid grid-cols-2 gap-2.5">
-            <Field label="ပမာဏ (ကျပ်)">
-              <input
-                value={formatMoneyInput(amount)}
-                onChange={(e) => {
-                  setAmount(parseMoneyDigits(e.target.value))
-                  setConfirming(false)
-                }}
-                inputMode="numeric"
-                required
-                className={inputCls}
-              />
-            </Field>
-            <Field label="နည်းလမ်း">
-              <select
-                value={method}
-                onChange={(e) => {
-                  setMethod(e.target.value)
-                  setConfirming(false)
-                }}
-                className={inputCls}
-              >
-                <option value="cash">ငွေသား</option>
-                <option value="kbzpay">KBZPay</option>
-                <option value="wavepay">WavePay</option>
-                <option value="bank">ဘဏ်</option>
-              </select>
-            </Field>
-          </div>
-          {/* Live result, in one plain sentence: what this amount will
-              leave behind once saved. */}
-          {agentId !== '' && amountNum > 0 && agentBalance !== null && (
+
+          {/* U14 (P20): Amount gets its own full-width row with caret-preserving MoneyInput */}
+          <Field label="ပမာဏ (ကျပ်)">
+            <MoneyInput
+              value={amount}
+              onValueChange={(digits) => {
+                setAmount(digits)
+                setConfirming(false)
+                resetDraftKey()
+              }}
+              required
+              className={inputCls}
+            />
+          </Field>
+          <Field label="နည်းလမ်း">
+            <select
+              value={method}
+              onChange={(e) => {
+                setMethod(e.target.value)
+                setConfirming(false)
+                resetDraftKey()
+              }}
+              className={inputCls}
+            >
+              <option value="cash">ငွေသား</option>
+              <option value="kbzpay">KBZPay</option>
+              <option value="wavepay">WavePay</option>
+              <option value="bank">ဘဏ်</option>
+            </select>
+          </Field>
+
+          {/* Live result sentence (U3/P4 + U15/P21) */}
+          {agentId !== '' && amountNum > 0 && paySplit !== null && (
             <p
-              className={`text-sm font-medium ${
+              className={`text-sm font-medium tabular-nums ${
                 paySplit.resultingBalance > 0 ? 'text-red-600 dark:text-red-400' : ''
               }`}
             >
-              {paySplit.resultingBalance > 0
-                ? `သိမ်းပြီးရင်: ကျန်ပေးရန် ${formatMMK(paySplit.resultingBalance)} ကျန်ပါမယ်`
-                : paySplit.resultingBalance < 0
-                  ? agentBalance > 0
-                    ? `သိမ်းပြီးရင်: ကြွေးဟောင်း ရှင်းပြီး ပိုပေးထားငွေ ${formatMMK(-paySplit.resultingBalance)} ဖြစ်ပါမယ်`
-                    : `သိမ်းပြီးရင်: ပိုပေးထားငွေ ${formatMMK(-paySplit.resultingBalance)} ဖြစ်ပါမယ်`
-                  : 'သိမ်းပြီးရင်: ကြွေးဟောင်း အကုန် ရှင်းပါမယ်'}
+              {formatPaymentResultSentence({
+                prefix: 'သိမ်းပြီးရင်',
+                debtPart: paySplit.debtPart,
+                resultingBalance: paySplit.resultingBalance,
+              })}
             </p>
           )}
+
           <input
             value={notes}
             onChange={(e) => {
               setNotes(e.target.value)
               setConfirming(false)
+              resetDraftKey()
             }}
             placeholder="မှတ်ချက် (ရှိလျှင်)"
             className={inputCls}
           />
+
           {msg && (
             <p className="text-sm text-red-600" role="alert">
               {msg}
             </p>
           )}
+
           {!confirming && (
             <div className="max-md:sticky max-md:bottom-[calc(5.75rem_+_env(safe-area-inset-bottom))] max-md:z-10 max-md:-mx-4 max-md:border-t max-md:border-stone-200/90 max-md:bg-white/95 max-md:px-4 max-md:py-2.5 max-md:backdrop-blur dark:max-md:border-neutral-800 dark:max-md:bg-neutral-900/95">
               <PrimaryButton type="submit" disabled={busy || amountNum <= 0} className="w-full">
@@ -829,34 +1435,80 @@ export default function PaymentsPage() {
               </PrimaryButton>
             </div>
           )}
+
           {confirming && agentId && amountNum > 0 && (
-            <div className="space-y-2 rounded-2xl border-2 border-accent-400 bg-accent-50 p-4 text-sm dark:border-accent-700 dark:bg-amber-950/30">
+            <div
+              ref={confirmPanelRef}
+              className="space-y-2 rounded-2xl border-2 border-accent-400 bg-accent-50 p-4 text-sm dark:border-accent-700 dark:bg-amber-950/30"
+            >
               <div className="text-base font-bold">သိမ်းမည့် အချက်အလက် စစ်ဆေးပါ</div>
+              {/* U9 (P8): Print amount ONCE (formatMMK only) + effective date */}
               <p className="leading-relaxed">
                 <span className="font-semibold">{agentName(agentId)}</span> ထံမှ{' '}
-                <span className="font-bold tabular-nums">{formatMMK(amountNum)}</span> (
-                <span className="tabular-nums">{amountNum.toLocaleString('en-US')}</span> ကျပ်) ကို{' '}
-                {METHOD_LABELS[method] ?? method} ဖြင့်{' '}
-                <span className="font-semibold">{chosenReceiverName}</span> လက်ခံမှတ်တမ်းတင်ပါမည်။
+                <span className="font-bold tabular-nums">{formatMMK(amountNum)}</span> ကို{' '}
+                {PAYMENT_METHOD_LABELS[method] ?? method} ဖြင့်{' '}
+                <span className="font-semibold">{chosenReceiverName}</span>{' '}
+                လက်ခံမှတ်တမ်းတင်ပါမည်။
               </p>
-              {isOwner && (
-                <p className="text-xs opacity-80 tabular-nums">ရက်စွဲ: {payDate}</p>
-              )}
-              {agentBalance !== null && (
-                <p
-                  className={`font-semibold tabular-nums ${
-                    paySplit.resultingBalance > 0 ? 'text-red-600 dark:text-red-400' : ''
-                  }`}
-                >
-                  {paySplit.resultingBalance > 0
-                    ? `လက်ကျန်: ကျန်ပေးရန် ${formatMMK(paySplit.resultingBalance)} ကျန်ပါမယ်`
-                    : paySplit.resultingBalance < 0
-                      ? `လက်ကျန်: ကြွေးရှင်းပြီး ပိုပေးထားငွေ ${formatMMK(-paySplit.resultingBalance)} ဖြစ်ပါမယ်`
-                      : 'လက်ကျန်: ကြွေးဟောင်း အကုန် ရှင်းပါမယ်'}
+              <p className="text-xs opacity-80 tabular-nums">ရက်စွဲ: {effectivePayDate}</p>
+              {receiverDiffersFromMe && (
+                <p className="rounded-lg border border-amber-400 bg-amber-100/80 px-2.5 py-1.5 text-xs font-semibold text-amber-900 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200">
+                  လက်ခံသူ: {chosenReceiverName} (သင် မဟုတ်ပါ)
                 </p>
               )}
+              {dupChecking && (
+                <p className="text-xs text-stone-500 dark:text-neutral-400">
+                  ထပ်နေခြင်း ရှိမရှိ စစ်ဆေးနေပါတယ်…
+                </p>
+              )}
+              {dupWarning && (
+                <p className="rounded-lg border border-amber-400 bg-amber-100/80 px-2.5 py-1.5 text-xs font-semibold text-amber-900 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200">
+                  ⚠️ {dupWarning}
+                </p>
+              )}
+              {abnormalCreate.abnormal && abnormalCreate.message && (
+                <p className="rounded-lg border border-red-300 bg-red-50 px-2.5 py-1.5 text-xs font-semibold text-red-700 dark:border-red-800 dark:bg-red-950/50 dark:text-red-300">
+                  ⚠️ {abnormalCreate.message}
+                </p>
+              )}
+              {/* U3 (P4): Fail-closed when agentBalance === null */}
+              {agentBalance === null ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300">
+                  <span>
+                    {balanceState === 'loading'
+                      ? 'လက်ကျန် စစ်ဆေးနေပါတယ်… ခဏစောင့်ပါ'
+                      : 'ကိုယ်စားလှယ် လက်ကျန် ဖတ်မရပါ — အတည်ပြု၍ မရသေးပါ'}
+                  </span>
+                  {balanceState === 'error' && (
+                    <SecondaryButton
+                      size="sm"
+                      onClick={() => setBalanceTick((t) => t + 1)}
+                    >
+                      ပြန်စမ်းပါ
+                    </SecondaryButton>
+                  )}
+                </div>
+              ) : (
+                paySplit && (
+                  <p
+                    className={`font-semibold tabular-nums ${
+                      paySplit.resultingBalance > 0 ? 'text-red-600 dark:text-red-400' : ''
+                    }`}
+                  >
+                    {formatPaymentResultSentence({
+                      prefix: 'လက်ကျန်',
+                      debtPart: paySplit.debtPart,
+                      resultingBalance: paySplit.resultingBalance,
+                    })}
+                  </p>
+                )
+              )}
               <div className="flex gap-2 pt-1">
-                <PrimaryButton disabled={busy} onClick={doInsert} className="flex-1">
+                <PrimaryButton
+                  disabled={busy || agentBalance === null}
+                  onClick={doInsert}
+                  className="flex-1"
+                >
                   အတည်ပြုမည်
                 </PrimaryButton>
                 <SecondaryButton onClick={() => setConfirming(false)}>
@@ -868,60 +1520,116 @@ export default function PaymentsPage() {
         </form>
       )}
 
+      {/* U14 / U16: Today toggle + Month filter (no next-month slot) */}
       <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            setTodayOnly((v) => !v)
+            setShown(200)
+          }}
+          aria-pressed={todayOnly}
+          className={`inline-flex min-h-[44px] items-center rounded-xl border px-3.5 text-sm font-medium transition ${
+            todayOnly
+              ? 'border-brand-600 bg-brand-600 text-white'
+              : 'border-stone-200 bg-white text-stone-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200'
+          }`}
+        >
+          ယနေ့
+        </button>
         <select
           value={monthFilter}
           onChange={(e) => {
+            setTodayOnly(false)
             setMonthFilter(e.target.value)
             setShown(200)
           }}
           className={`${inputCls} w-auto`}
           aria-label="လ ရွေးရန်"
         >
-          {monthOptions().map((o) => (
+          {monthOpts.map((o) => (
             <option key={o.value} value={o.value}>
               {o.label}
             </option>
           ))}
         </select>
-        <span className="text-sm text-stone-500 dark:text-neutral-400">{filteredRows.length} ခု</span>
+        <span className="text-sm text-stone-500 dark:text-neutral-400">{rows.length} ခု</span>
       </div>
+
+      {/* U16 (P22): Totals strip for the current filter */}
+      {!loading && !loadError && rows.length > 0 && (
+        <div className="rounded-xl bg-brand-50 px-3.5 py-2.5 text-sm font-medium tabular-nums dark:bg-brand-950/40">
+          စုစုပေါင်း {listTotals.count} ခု · {formatMMK(listTotals.total)}
+          <span className="ml-2 text-xs font-normal text-stone-600 dark:text-neutral-300">
+            (ငွေသား {formatMMK(listTotals.cash)} · ဒစ်ဂျစ်တယ် {formatMMK(listTotals.digital)})
+          </span>
+        </div>
+      )}
+
       {canWrite && (
         <p className="text-xs text-stone-500 dark:text-neutral-400">
           ပြင်/ဖျက် လုပ်ခွင့်က ထည့်သွင်းသည့် နေ့ တစ်နေ့တည်းသာ ရပါမယ် (ပိုင်ရှင် အပါအဝင် အားလုံး)။
         </p>
       )}
 
-      {loading ? (
+      {loadError ? (
+        <Banner
+          tone="red"
+          action={
+            <SecondaryButton size="sm" onClick={loadPayments}>
+              ပြန်စမ်းပါ
+            </SecondaryButton>
+          }
+        >
+          <span role="alert">{loadError}</span>
+        </Banner>
+      ) : loading ? (
         <LoadingState />
-      ) : filteredRows.length === 0 ? (
+      ) : rows.length === 0 ? (
         <EmptyState
-          text={monthFilter === 'all' ? 'မှတ်တမ် မရှိသေးပါ' : 'ရွေးထားသော လတွင် မှတ်တမ် မရှိပါ'}
+          text={
+            todayOnly
+              ? 'ယနေ့ မှတ်တမ်း မရှိသေးပါ'
+              : monthFilter === 'all'
+                ? 'မှတ်တမ်း မရှိသေးပါ'
+                : 'ရွေးထားသော လတွင် မှတ်တမ်း မရှိပါ'
+          }
         />
       ) : (
         <>
           {/* Phone / tablet: one card per record. */}
           <ul className="space-y-3 lg:hidden">
-            {visibleRows.map((r) => (
-              <li key={r.id} className={`${cardCls} p-3.5`}>
-                <div className="flex items-center justify-between gap-2">
-                  <div className="font-semibold">
-                    {agentName(r.agent_id)}
-                    {kindChip(r)}
+            {visibleRows.map((r) => {
+              const timeStr = formatTime12hYangon(r.created_at)
+              return (
+                <li key={r.id} className={`${cardCls} p-3.5`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="font-semibold">
+                      {displayAgent(r)}
+                      {kindChip(r)}
+                      {!isAgent && linkedBadge(r)}
+                    </div>
+                    <div className="font-bold tabular-nums">{formatMMK(r.amount)}</div>
                   </div>
-                  <div className="font-bold tabular-nums">{formatMMK(r.amount)}</div>
-                </div>
-                <div className="mt-0.5 text-sm text-stone-500 dark:text-neutral-400">
-                  {r.payment_date} · {METHOD_LABELS[r.method] ?? r.method}
-                  {directory && receiverName(directory, r)
-                    ? ` · လက်ခံသူ: ${receiverName(directory, r)}`
-                    : ''}
-                  {r.notes ? ` · ${r.notes}` : ''}
-                </div>
-                <div className="mt-2.5 empty:hidden">{rowButtons(r)}</div>
-                <div className="mt-2.5 empty:hidden">{rowPanel(r)}</div>
-              </li>
-            ))}
+                  {isAgent && r.visitSplit && (
+                    <div className="mt-0.5 text-xs font-medium text-brand-700 tabular-nums dark:text-brand-300">
+                      {formatAgentVisitSplit(r.visitSplit)}
+                    </div>
+                  )}
+                  <div className="mt-0.5 text-sm text-stone-500 dark:text-neutral-400">
+                    {r.payment_date}
+                    {timeStr ? ` · ${timeStr}` : ''} ·{' '}
+                    {PAYMENT_METHOD_LABELS[r.method] ?? r.method}
+                    {directory && receiverName(directory, r)
+                      ? ` · လက်ခံသူ: ${receiverName(directory, r)}`
+                      : ''}
+                    {r.notes ? ` · ${r.notes}` : ''}
+                  </div>
+                  <div className="mt-2.5 empty:hidden">{rowButtons(r)}</div>
+                  <div className="mt-2.5 empty:hidden">{rowPanel(r)}</div>
+                </li>
+              )
+            })}
           </ul>
 
           {/* Desktop: table. */}
@@ -941,14 +1649,21 @@ export default function PaymentsPage() {
               <tbody>
                 {visibleRows.map((r) => {
                   const panel = rowPanel(r)
+                  const timeStr = formatTime12hYangon(r.created_at)
                   return (
                     <Fragment key={r.id}>
                       <tr className="border-b border-stone-100 align-top last:border-0 dark:border-neutral-800/70">
                         <td className="px-3 py-3 pl-4">
                           <div className="font-medium">
-                            {agentName(r.agent_id)}
+                            {displayAgent(r)}
                             {kindChip(r)}
+                            {!isAgent && linkedBadge(r)}
                           </div>
+                          {isAgent && r.visitSplit && (
+                            <div className="text-xs font-medium text-brand-700 tabular-nums dark:text-brand-300">
+                              {formatAgentVisitSplit(r.visitSplit)}
+                            </div>
+                          )}
                           {directory && receiverName(directory, r) && (
                             <div className="text-xs opacity-60">
                               လက်ခံသူ: {receiverName(directory, r)}
@@ -956,9 +1671,18 @@ export default function PaymentsPage() {
                           )}
                           {r.notes && <div className="text-xs opacity-60">{r.notes}</div>}
                         </td>
-                        <td className={`${tdCls} whitespace-nowrap`}>{r.payment_date}</td>
-                        <td className="px-3 py-3">{METHOD_LABELS[r.method] ?? r.method}</td>
-                        <td className={`${tdCls} text-right font-semibold`}>{formatMMK(r.amount)}</td>
+                        <td className={`${tdCls} whitespace-nowrap`}>
+                          <div>{r.payment_date}</div>
+                          {timeStr && (
+                            <div className="text-xs opacity-60">{timeStr}</div>
+                          )}
+                        </td>
+                        <td className="px-3 py-3">
+                          {PAYMENT_METHOD_LABELS[r.method] ?? r.method}
+                        </td>
+                        <td className={`${tdCls} text-right font-semibold`}>
+                          {formatMMK(r.amount)}
+                        </td>
                         <td className="px-3 py-2 pr-4">{rowButtons(r)}</td>
                       </tr>
                       {panel && (
@@ -974,10 +1698,10 @@ export default function PaymentsPage() {
               </tbody>
             </table>
           </div>
-          {filteredRows.length > shown && (
+          {rows.length > shown && (
             <div className="pt-1 text-center">
               <SecondaryButton size="sm" onClick={() => setShown((n) => n + 200)}>
-                ထပ်ပြမည် ({shown}/{filteredRows.length})
+                ထပ်ပြမည် ({shown}/{rows.length})
               </SecondaryButton>
             </div>
           )}

@@ -223,10 +223,18 @@ export function friendlyError(err: unknown): string {
   if (msg.includes('invalid_receiver'))
     return 'လက်ခံသူ ရွေးချယ်မှု မမှန်ပါ — ဝန်ထမ်း/စီမံသူ အကောင့် ရွေးပါ'
 
+  if (msg.includes('linked_payment_immutable'))
+    return 'ရေပို့မှတ်တမ်းနှင့် တွဲထားသော ငွေကို ပို့ဆောင်မှုများ စာမျက်နှာမှသာ ပြင်/ဖျက် နိုင်ပါသည်'
+  if (msg.includes('kind_immutable'))
+    return 'ငွေကောက်ခံမှု အမျိုးအစားကို ပြောင်းလဲ၍ မရပါ'
+  if (msg.includes('client_request_id_immutable') || msg.includes('pair_id_immutable'))
+    return 'မှတ်တမ်း တွဲဆက် ID ကို ပြောင်းလဲ၍ မရပါ'
+
   if (
     msg.includes('agent_not_found') ||
     msg.includes('user_not_found') ||
-    msg.includes('entry_not_found')
+    msg.includes('entry_not_found') ||
+    msg.includes('payment_not_found')
   )
     return NOT_FOUND
 

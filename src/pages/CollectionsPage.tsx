@@ -1,9 +1,27 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { friendlyError } from '../lib/friendlyError'
 import { dailySummaryCsv } from '../lib/exports'
 import { formatMMK, personName, todayYangon, type Agent, type Profile } from '../lib/types'
 import { FACE_TIERS, cardTierForSales } from '../lib/cardFace'
+import { formatTime12hYangon } from '../lib/entrySafety'
+import {
+  PAYMENT_METHOD_LABELS,
+  buildCollectionsLedger,
+  computeCollectionsGrandTotals,
+  computeCollectionsReportStats,
+  filterWalletAgents,
+  formatSignedStripBalance,
+  matchesCashHolder,
+  monthDateBounds,
+  type AgentSummaryTotals,
+  type CollectionsDamageChargeLite,
+  type CollectionsEntryLite,
+  type CollectionsLedgerSource,
+  type CollectionsPaymentLite,
+  type CollectionsWriteOffLite,
+} from '../lib/paymentsHelpers'
 import {
   Banner,
   Card,
@@ -17,92 +35,33 @@ import {
   inputCls,
 } from '../components/ui'
 
-// Display labels for the stored payment-method values (same words as the
-// PaymentsPage form's <option> labels).
-const METHOD_LABELS: Record<string, string> = {
-  cash: 'ငွေသား',
-  kpay: 'KBZPay',
-  wave: 'WavePay',
-  kbzpay: 'KBZPay',
-  wavepay: 'WavePay',
-  bank: 'ဘဏ်',
-}
-
 const detailBtnCls =
-  'inline-flex min-h-[40px] shrink-0 items-center rounded-lg bg-brand-50 px-3.5 font-medium text-brand-700 transition active:scale-[0.98] dark:bg-brand-950/50 dark:text-brand-300'
+  'inline-flex min-h-[44px] shrink-0 items-center rounded-lg bg-brand-50 px-3.5 text-sm font-medium text-brand-700 transition active:scale-[0.98] dark:bg-brand-950/50 dark:text-brand-300'
 
-// Row shapes for the collections datasets (columns added by migration 0006
-// are not in lib/types yet, so the page defines what it reads locally).
-interface EntryLite {
-  id: string
-  agent_id: string | null
-  entry_date: string
-  delivered_qty: number
-  returned_qty: number
-  amount: number
-  amount_collected: number
-  created_at: string
-}
-
-interface PaymentRow {
-  id: string
-  agent_id: string | null
-  agent_name: string | null
-  payment_date: string
-  amount: number
-  method: string
-  notes: string | null
-  created_by: string | null
-  /** Who physically received the cash (0041); NULL reads as created_by. */
-  received_by: string | null
-  created_at: string
-}
-
-interface WriteOffLite {
-  id: string
-  agent_id: string | null
-  writeoff_date: string
-  amount: number
-  created_at: string
-}
-
-interface AgentTotals {
-  sales: number
-  cash: number
-  payments: number
-  writeOffs: number
-  outstanding: number
-}
-
-interface LedgerLine {
-  key: string
-  date: string
-  label: string
-  detail: string
-  delta: number
-  bottleOnly?: boolean
-}
+const linkBtnCls =
+  'inline-flex min-h-[44px] shrink-0 items-center rounded-lg border border-stone-200 bg-white px-3 text-sm font-medium text-stone-700 transition active:scale-[0.98] dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200'
 
 const PAGE_SIZE = 1000
+const LEDGER_PAGE_STEP = 300
 
 /**
- * Fetch agent_payments with the report filters applied server-side,
- * paging past the 1,000-row cap. Ordered newest first, exactly like the
- * client-side sort this replaces (payment_date, then created_at; id is
- * only a paging tiebreak).
+ * Fetch agent_payments with report filters applied server-side, paging past
+ * the 1,000-row cap. Uses coalesce(received_by, created_by) cash-holder
+ * attribution for the `by` filter (U2/P3) and matches the new M8 descending
+ * index `(payment_date desc, created_at desc, id desc)`.
  */
 async function fetchPaymentsFiltered(f: {
   agent: string
   from: string
   to: string
   by: string
-}): Promise<PaymentRow[]> {
-  const out: PaymentRow[] = []
+}): Promise<CollectionsPaymentLite[]> {
+  const out: CollectionsPaymentLite[] = []
   for (let start = 0; ; start += PAGE_SIZE) {
     let q = supabase
       .from('agent_payments')
       .select(
-        'id, agent_id, agent_name, payment_date, amount, method, notes, created_by, received_by, created_at',
+        'id, agent_id, agent_name, payment_date, amount, method, kind, notes, created_by, received_by, source_entry_id, created_at',
       )
       .order('payment_date', { ascending: false })
       .order('created_at', { ascending: false })
@@ -110,14 +69,17 @@ async function fetchPaymentsFiltered(f: {
     if (f.agent) q = q.eq('agent_id', f.agent)
     if (f.from) q = q.gte('payment_date', f.from)
     if (f.to) q = q.lte('payment_date', f.to)
-    if (f.by) q = q.eq('created_by', f.by)
+    if (f.by) {
+      // U2 (P3): coalesce(received_by, created_by) = f.by
+      q = q.or(`received_by.eq.${f.by},and(received_by.is.null,created_by.eq.${f.by})`)
+    }
     const { data, error } = await q.range(start, start + PAGE_SIZE - 1)
     if (error) throw new Error(error.message)
-    const page = (data ?? []) as PaymentRow[]
+    const page = (data ?? []) as CollectionsPaymentLite[]
     out.push(...page)
     if (page.length < PAGE_SIZE) break
   }
-  return out
+  return f.by ? out.filter((r) => matchesCashHolder(r, f.by)) : out
 }
 
 /** Fetch one agent's rows from a table, paging past the 1,000-row cap. */
@@ -139,71 +101,83 @@ async function fetchAgentRows<T>(table: string, columns: string, agentId: string
   return out
 }
 
-/** One agent's raw rows, loaded on demand for the expanded ledger. */
-interface LedgerSource {
-  entries: EntryLite[]
-  payments: PaymentRow[]
-  writeOffs: WriteOffLite[]
+const EMPTY_TOTALS: AgentSummaryTotals = {
+  sales: 0,
+  cash: 0,
+  payments: 0,
+  writeOffs: 0,
+  damageCharges: 0,
+  outstanding: 0,
 }
-
 
 export default function CollectionsPage() {
   const [agents, setAgents] = useState<Agent[]>([])
-  // Per-agent all-time totals from the collections_summary RPC (0021).
-  const [totals, setTotals] = useState<Map<string, AgentTotals>>(new Map())
-  // Report-list payments, fetched with the filters applied server-side.
-  const [payments, setPayments] = useState<PaymentRow[]>([])
-  // Raw rows for the expanded agent's ledger, loaded on demand per agent.
-  const [ledger, setLedger] = useState<Record<string, LedgerSource>>({})
-  const [profiles, setProfiles] = useState<Pick<Profile, 'id' | 'username' | 'display_name'>[]>([])
+  // Per-agent all-time totals from the set-based collections_summary RPC (0064).
+  const [totals, setTotals] = useState<Map<string, AgentSummaryTotals>>(new Map())
+  // Raw rows for expanded agent ledgers, loaded on demand per agent.
+  const [ledger, setLedger] = useState<Record<string, CollectionsLedgerSource>>({})
+  const [ledgerBusyId, setLedgerBusyId] = useState<string | null>(null)
+  const [ledgerError, setLedgerError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [msg, setMsg] = useState<string | null>(null)
   const [csvBusy, setCsvBusy] = useState(false)
   const [csvMsg, setCsvMsg] = useState<string | null>(null)
   const [expandedId, setExpandedId] = useState<string | null>(null)
-  // Which agent's card body is open. Cards start collapsed to a name row so
-  // the page is a compact stacked list; tapping a name opens its full card.
   const [openId, setOpenId] = useState<string | null>(null)
+  const [ledgerShown, setLedgerShown] = useState(LEDGER_PAGE_STEP)
 
-  // Collections-report filters.
+  // U13 (P19): Wallet stack search + debt-only filter + card scroll refs.
+  const [stackQuery, setStackQuery] = useState('')
+  const [stackDebtOnly, setStackDebtOnly] = useState(false)
+  const cardRefs = useRef<Record<string, HTMLDivElement | null>>({})
+
+  // U12 (P18) + U16 (P22): Lazy bottom report, defaulting to current Yangon month.
+  const defaultMonthBounds = useMemo(() => {
+    const today = todayYangon()
+    return { from: monthDateBounds(today.slice(0, 7)).from, to: today }
+  }, [])
+  const [reportActivated, setReportActivated] = useState(false)
+  const [reportLoading, setReportLoading] = useState(false)
+  const [reportError, setReportError] = useState<string | null>(null)
+  const [payments, setPayments] = useState<CollectionsPaymentLite[]>([])
+  const [profiles, setProfiles] = useState<Pick<Profile, 'id' | 'username' | 'display_name'>[]>([])
+  const [profilesLoaded, setProfilesLoaded] = useState(false)
   const [fAgent, setFAgent] = useState('')
-  const [fFrom, setFFrom] = useState('')
-  const [fTo, setFTo] = useState('')
+  const [fFrom, setFFrom] = useState(defaultMonthBounds.from)
+  const [fTo, setFTo] = useState(defaultMonthBounds.to)
   const [fBy, setFBy] = useState('')
   const [reportShown, setReportShown] = useState(100)
-  const [ledgerShown, setLedgerShown] = useState(100)
+  const reportSectionRef = useRef<HTMLDivElement | null>(null)
+  const reportReqRef = useRef(0)
 
   useEffect(() => {
     setReportShown(100)
   }, [fAgent, fFrom, fTo, fBy])
+
   useEffect(() => {
-    setLedgerShown(100)
+    setLedgerShown(LEDGER_PAGE_STEP)
   }, [expandedId])
 
-  const load = useCallback(async () => {
+  // U12 (P18): Mount fetches ONLY collections_summary() + agents.
+  const loadSummary = useCallback(async (clearLedgerCache = false) => {
     setLoading(true)
     setMsg(null)
     try {
-      const [{ data: ag, error: agErr }, { data: sum, error: sumErr }, { data: pf, error: pfErr }] =
-        await Promise.all([
-          supabase.from('agents').select('*').order('created_at'),
-          supabase.rpc('collections_summary'),
-          supabase.from('profiles').select('id, username, display_name').order('username'),
-        ])
+      const [{ data: ag, error: agErr }, { data: sum, error: sumErr }] = await Promise.all([
+        supabase.from('agents').select('*').order('created_at'),
+        supabase.rpc('collections_summary'),
+      ])
       if (agErr) throw new Error(agErr.message)
       if (sumErr) throw new Error(sumErr.message)
-      if (pfErr) throw new Error(pfErr.message)
       setAgents((ag ?? []) as Agent[])
-      // The RPC aggregates server-side; its all-time outstanding column
-      // is agent_outstanding() itself, so these cards can never drift
-      // from the per-agent balance used elsewhere.
-      const m = new Map<string, AgentTotals>()
+      const m = new Map<string, AgentSummaryTotals>()
       for (const r of (sum ?? []) as {
         agent_id: string
         sales: number
         cash: number
         payments: number
         write_offs: number
+        damage_charges?: number
         outstanding: number
       }[]) {
         m.set(r.agent_id, {
@@ -211,11 +185,14 @@ export default function CollectionsPage() {
           cash: Number(r.cash) || 0,
           payments: Number(r.payments) || 0,
           writeOffs: Number(r.write_offs) || 0,
+          damageCharges: Number(r.damage_charges) || 0,
           outstanding: Number(r.outstanding) || 0,
         })
       }
       setTotals(m)
-      setProfiles((pf ?? []) as Pick<Profile, 'id' | 'username' | 'display_name'>[])
+      if (clearLedgerCache) {
+        setLedger({})
+      }
     } catch (err) {
       setMsg(friendlyError(err))
     }
@@ -223,65 +200,137 @@ export default function CollectionsPage() {
   }, [])
 
   useEffect(() => {
-    load()
-  }, [load])
+    loadSummary(false)
+  }, [loadSummary])
 
-  // Report list: refetch whenever a filter changes, with the filters in
-  // the query (previously every payment was downloaded and filtered in
-  // the browser).
+  // U12 (P18): Activate lazy report when scrolled into view (or on filter/tap).
   useEffect(() => {
+    if (loading || reportActivated) return
+    const el = reportSectionRef.current
+    if (!el || typeof IntersectionObserver === 'undefined') return
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setReportActivated(true)
+          obs.disconnect()
+        }
+      },
+      { rootMargin: '120px' },
+    )
+    obs.observe(el)
+    return () => obs.disconnect()
+  }, [loading, reportActivated])
+
+  // Load profiles lazily once the report is activated.
+  useEffect(() => {
+    if (!reportActivated || profilesLoaded) return
     let cancelled = false
-    ;(async () => {
-      try {
-        const rows = await fetchPaymentsFiltered({ agent: fAgent, from: fFrom, to: fTo, by: fBy })
-        if (!cancelled) setPayments(rows)
-      } catch (err) {
-        if (!cancelled) setMsg(friendlyError(err))
-      }
-    })()
+    supabase
+      .from('profiles')
+      .select('id, username, display_name')
+      .order('username')
+      .then(({ data, error }) => {
+        if (cancelled) return
+        if (!error) {
+          setProfiles((data ?? []) as Pick<Profile, 'id' | 'username' | 'display_name'>[])
+          setProfilesLoaded(true)
+        }
+      })
     return () => {
       cancelled = true
+    }
+  }, [reportActivated, profilesLoaded])
+
+  // Lazy report payments fetch (only once activated; refetches on filter change).
+  const loadReport = useCallback(async () => {
+    const req = ++reportReqRef.current
+    setReportLoading(true)
+    setReportError(null)
+    try {
+      const rows = await fetchPaymentsFiltered({
+        agent: fAgent,
+        from: fFrom,
+        to: fTo,
+        by: fBy,
+      })
+      if (req !== reportReqRef.current) return
+      setPayments(rows)
+    } catch (err) {
+      if (req !== reportReqRef.current) return
+      setReportError(friendlyError(err))
+    } finally {
+      if (req === reportReqRef.current) {
+        setReportLoading(false)
+      }
     }
   }, [fAgent, fFrom, fTo, fBy])
 
-  // Expanded ledger: fetch that one agent's rows only, once, on expand.
+  useEffect(() => {
+    if (!reportActivated) return
+    loadReport()
+  }, [reportActivated, loadReport])
+
+  // U1 (P1) + U8 (P7): Fetch one agent's complete money ledger (entries +
+  // payments + write_offs + agent_damage_charges), with explicit refresh helper.
+  const fetchAgentLedger = useCallback(async (agentId: string) => {
+    setLedgerBusyId(agentId)
+    setLedgerError(null)
+    try {
+      const [en, pm, wo, dmg] = await Promise.all([
+        fetchAgentRows<CollectionsEntryLite>(
+          'daily_entries',
+          'id, agent_id, entry_date, delivered_qty, returned_qty, amount, amount_collected, created_at',
+          agentId,
+        ),
+        fetchAgentRows<CollectionsPaymentLite>(
+          'agent_payments',
+          'id, agent_id, agent_name, payment_date, amount, method, kind, notes, created_by, received_by, source_entry_id, created_at',
+          agentId,
+        ),
+        fetchAgentRows<CollectionsWriteOffLite>(
+          'write_offs',
+          'id, agent_id, writeoff_date, amount, created_at',
+          agentId,
+        ),
+        fetchAgentRows<CollectionsDamageChargeLite>(
+          'agent_damage_charges',
+          'id, agent_id, charge_date, item_name, qty, total, created_at',
+          agentId,
+        ),
+      ])
+      setLedger((prev) => ({
+        ...prev,
+        [agentId]: { entries: en, payments: pm, writeOffs: wo, damageCharges: dmg },
+      }))
+    } catch (err) {
+      setLedgerError(friendlyError(err))
+    } finally {
+      setLedgerBusyId((cur) => (cur === agentId ? null : cur))
+    }
+  }, [])
+
   useEffect(() => {
     if (!expandedId || ledger[expandedId]) return
-    let cancelled = false
-    ;(async () => {
-      try {
-        const [en, pm, wo] = await Promise.all([
-          fetchAgentRows<EntryLite>(
-            'daily_entries',
-            'id, agent_id, entry_date, delivered_qty, returned_qty, amount, amount_collected, created_at',
-            expandedId,
-          ),
-          fetchAgentRows<PaymentRow>(
-            'agent_payments',
-            'id, agent_id, agent_name, payment_date, amount, method, notes, created_by, received_by, created_at',
-            expandedId,
-          ),
-          fetchAgentRows<WriteOffLite>(
-            'write_offs',
-            'id, agent_id, writeoff_date, amount, created_at',
-            expandedId,
-          ),
-        ])
-        if (!cancelled) {
-          setLedger((prev) => ({ ...prev, [expandedId]: { entries: en, payments: pm, writeOffs: wo } }))
-        }
-      } catch (err) {
-        if (!cancelled) setMsg(friendlyError(err))
-      }
-    })()
-    return () => {
-      cancelled = true
-    }
-  }, [expandedId, ledger])
+    fetchAgentLedger(expandedId)
+  }, [expandedId, ledger, fetchAgentLedger])
 
-  // Daily CSV export, wired the same way as HomePage's button. This page
-  // has no single selected date (only report range filters), so the export
-  // always covers today (Asia/Yangon).
+  // Refresh expanded agent's ledger + summary totals (U8/P7).
+  const refreshExpandedLedger = useCallback(
+    async (agentId: string) => {
+      await Promise.all([fetchAgentLedger(agentId), loadSummary(false)])
+    },
+    [fetchAgentLedger, loadSummary],
+  )
+
+  // U13 (P19): Scroll opened wallet card into view.
+  useEffect(() => {
+    if (!openId) return
+    const el = cardRefs.current[openId]
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    }
+  }, [openId])
+
   async function onDailyCsv() {
     setCsvBusy(true)
     setCsvMsg(null)
@@ -296,119 +345,77 @@ export default function CollectionsPage() {
 
   const agentName = useMemo(() => {
     const m = new Map(agents.map((a) => [a.id, a.name]))
-    return (id: string | null) => (id ? m.get(id) ?? '—' : '—')
+    return (id: string | null) => (id ? (m.get(id) ?? '—') : '—')
   }, [agents])
 
   const usernameOf = useMemo(() => {
     const m = new Map(profiles.map((p) => [p.id, personName(p)]))
-    return (id: string | null) => (id ? m.get(id) ?? 'အခြား ဝန်ထမ်း' : '—')
+    return (id: string | null) => (id ? (m.get(id) ?? 'အခြား ဝန်ထမ်း') : '—')
   }, [profiles])
 
-  /** Day-by-day ledger lines for one agent, ascending, with running balance. */
-  function buildLedger(agentId: string): { line: LedgerLine; balance: number }[] {
-    const src: LedgerSource = ledger[agentId] ?? { entries: [], payments: [], writeOffs: [] }
-    const raw: (LedgerLine & { sortKey: string; ord: number })[] = []
-    for (const e of src.entries) {
-      if (e.agent_id !== agentId) continue
-      const bottleOnly = e.delivered_qty === 0
-      raw.push({
-        key: `due-${e.id}`,
-        date: e.entry_date,
-        label: bottleOnly ? 'ဗူးခွံသီးသန့် ပြန်ယူ' : 'ရေပို့',
-        detail: bottleOnly
-          ? `ပြန်အပ် ${e.returned_qty} ဗူး`
-          : `ပို့ ${e.delivered_qty} · ပြန် ${e.returned_qty}`,
-        delta: e.amount,
-        bottleOnly,
-        sortKey: e.created_at,
-        ord: 0,
-      })
-      if (e.amount_collected > 0) {
-        raw.push({
-          key: `cash-${e.id}`,
-          date: e.entry_date,
-          label: 'ငွေလက်ခံ',
-          detail: 'ပို့ချိန် ကောက်ငွေ',
-          delta: -e.amount_collected,
-          sortKey: e.created_at,
-          ord: 1,
-        })
-      }
-    }
-    for (const p of src.payments) {
-      if (p.agent_id !== agentId) continue
-      raw.push({
-        key: `pay-${p.id}`,
-        date: p.payment_date,
-        label: 'ကြွေးကောက်',
-        detail: METHOD_LABELS[p.method] ?? p.method,
-        delta: -p.amount,
-        sortKey: p.created_at,
-        ord: 2,
-      })
-    }
-    for (const w of src.writeOffs) {
-      if (w.agent_id !== agentId) continue
-      raw.push({
-        key: `wo-${w.id}`,
-        date: w.writeoff_date,
-        label: 'ကြွေးပယ်ဖျက်',
-        detail: '',
-        delta: -w.amount,
-        sortKey: w.created_at,
-        ord: 3,
-      })
-    }
-    raw.sort(
-      (a, b) =>
-        a.date.localeCompare(b.date) ||
-        a.sortKey.localeCompare(b.sortKey) ||
-        a.ord - b.ord,
-    )
-    let balance = 0
-    return raw.map(({ sortKey: _s, ord: _o, ...line }) => {
-      balance += line.delta
-      return { line, balance }
-    })
-  }
-
-  // Face tier per agent: fixed lifetime-sales thresholds (shared
-  // cardTierForSales) — each agent's colour depends only on their own
-  // sales, never on how the other agents are doing.
   const tierByAgent = useMemo(
     () =>
       new Map(
-        agents.map(
-          (a) => [a.id, cardTierForSales(totals.get(a.id)?.sales ?? 0)] as const,
-        ),
+        agents.map((a) => [a.id, cardTierForSales(totals.get(a.id)?.sales ?? 0)] as const),
       ),
     [agents, totals],
   )
 
-  const expandedLedger = useMemo(
-    () => (expandedId ? buildLedger(expandedId) : []),
-    // buildLedger reads only the per-agent ledger cache + expandedId.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [expandedId, ledger],
-  )
+  const expandedLedger = useMemo(() => {
+    if (!expandedId) return []
+    const src = ledger[expandedId]
+    if (!src) return []
+    return buildCollectionsLedger(src, expandedId)
+  }, [expandedId, ledger])
   const visibleLedger = expandedLedger.slice(-ledgerShown)
 
-  const visibleAgents = agents.filter((a) => {
-    if (a.active) return true
-    const t = totals.get(a.id)
-    return (
-      t !== undefined &&
-      (t.sales !== 0 || t.cash !== 0 || t.payments !== 0 || t.writeOffs !== 0 || t.outstanding !== 0)
-    )
-  })
+  const allVisibleAgents = useMemo(
+    () =>
+      agents.filter((a) => {
+        if (a.active) return true
+        const t = totals.get(a.id)
+        return (
+          t !== undefined &&
+          (t.sales !== 0 ||
+            t.cash !== 0 ||
+            t.payments !== 0 ||
+            t.writeOffs !== 0 ||
+            t.damageCharges !== 0 ||
+            t.outstanding !== 0)
+        )
+      }),
+    [agents, totals],
+  )
 
-  // The payments state is already filtered and ordered by the server
-  // query, so the report list reads it directly.
+  // U16 (P22): Grand totals across all visible agents (always reflects whole factory).
+  const grandTotals = useMemo(
+    () => computeCollectionsGrandTotals(allVisibleAgents, totals),
+    [allVisibleAgents, totals],
+  )
+
+  // U13 (P19): Stack search + debt-only filter.
+  const visibleAgents = useMemo(
+    () => filterWalletAgents(allVisibleAgents, totals, stackQuery, stackDebtOnly),
+    [allVisibleAgents, totals, stackQuery, stackDebtOnly],
+  )
+
   const filteredPayments = payments
-
   const visiblePayments = filteredPayments.slice(0, reportShown)
+  const reportStats = useMemo(
+    () => computeCollectionsReportStats(filteredPayments),
+    [filteredPayments],
+  )
 
-  const reportTotal = filteredPayments.reduce((s, p) => s + p.amount, 0)
+  function toggleCardOpen(id: string) {
+    setOpenId((cur) => {
+      const next = cur === id ? null : id
+      // U13 (P19): Closing a card unmounts its expanded ledger.
+      if (next !== id && expandedId === id) {
+        setExpandedId(null)
+      }
+      return next
+    })
+  }
 
   const thCls = 'px-3 py-3 font-medium'
   const tdCls = 'px-3 py-3 tabular-nums'
@@ -420,15 +427,22 @@ export default function CollectionsPage() {
         subtitle="ကိုယ်စားလှယ်အလိုက် ကျသင့်ငွေ၊ ကောက်ခံငွေနှင့် ကျန်ကြွေး ကြည့်ရန်"
       />
 
-      <div>
+      <div className="flex flex-wrap items-center gap-2">
         <SecondaryButton onClick={onDailyCsv} disabled={csvBusy}>
           {csvBusy ? 'ထုတ်နေပါတယ်…' : 'နေ့စဉ် CSV ထုတ်မည်'}
         </SecondaryButton>
-        {csvMsg && <p className="mt-2 text-sm">{csvMsg}</p>}
+        {csvMsg && <p className="text-sm">{csvMsg}</p>}
       </div>
 
       {msg && (
-        <Banner tone="red">
+        <Banner
+          tone="red"
+          action={
+            <SecondaryButton size="sm" onClick={() => loadSummary(true)}>
+              ပြန်စမ်းပါ
+            </SecondaryButton>
+          }
+        >
           <span role="alert">{msg}</span>
         </Banner>
       )}
@@ -437,54 +451,94 @@ export default function CollectionsPage() {
         <LoadingState />
       ) : (
         <>
+          {/* U16 (P22): Grand-total header above the wallet stack */}
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className={`${cardCls} p-3.5`}>
+              <div className="text-xs font-medium text-stone-500 dark:text-neutral-400">
+                စုစုပေါင်း ရရန်ကြွေး ({grandTotals.owedCount} ဦး)
+              </div>
+              <div className="mt-1 text-lg font-bold tabular-nums text-red-600 dark:text-red-400">
+                {formatMMK(grandTotals.totalOwed)}
+              </div>
+            </div>
+            <div className={`${cardCls} p-3.5`}>
+              <div className="text-xs font-medium text-stone-500 dark:text-neutral-400">
+                စုစုပေါင်း ပိုပေးထားငွေ ({grandTotals.overpaidCount} ဦး)
+              </div>
+              <div className="mt-1 text-lg font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
+                {formatMMK(grandTotals.totalOverpaid)}
+              </div>
+            </div>
+          </div>
+
+          {/* U13 (P19): Stack search + debt-only filter */}
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="search"
+              value={stackQuery}
+              onChange={(e) => setStackQuery(e.target.value)}
+              placeholder="ကုဒ် သို့မဟုတ် အမည် ရှာရန်…"
+              className={`${inputCls} min-w-[200px] flex-1`}
+              aria-label="ကိုယ်စားလှယ် ရှာရန်"
+            />
+            <button
+              type="button"
+              onClick={() => setStackDebtOnly((v) => !v)}
+              aria-pressed={stackDebtOnly}
+              className={`inline-flex min-h-[44px] items-center rounded-xl border px-3.5 text-sm font-medium transition ${
+                stackDebtOnly
+                  ? 'border-brand-600 bg-brand-600 text-white'
+                  : 'border-stone-200 bg-white text-stone-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200'
+              }`}
+            >
+              ကြွေးရှိသူများသာ
+            </button>
+          </div>
+
+          {/* Owner-approved Wallet Stack (behaviour fixes only — U13/P19) */}
           <div>
             {visibleAgents.map((a, idx) => {
-              const t = totals.get(a.id) ?? {
-                sales: 0,
-                cash: 0,
-                payments: 0,
-                writeOffs: 0,
-                outstanding: 0,
-              }
-              const expanded = expandedId === a.id
+              const t = totals.get(a.id) ?? EMPTY_TOTALS
               const open = openId === a.id
-              // Wallet stack (the owner's reference video): every agent is a
-              // full-height coloured card face. Each face slides up over the
-              // one above, so only its top strip — name + outstanding — shows;
-              // the last face shows in full. Tapping a face opens its detail
-              // body below it, and the card under an open one never slides
-              // over that body.
+              const expanded = open && expandedId === a.id
               const prevOpen = idx > 0 && openId === visibleAgents[idx - 1]?.id
               const stacked = !open && idx > 0 && !prevOpen
               const tier = FACE_TIERS[a.closed_at ? 'black' : (tierByAgent.get(a.id) ?? 'black')]
               return (
                 <div
                   key={a.id}
+                  ref={(el) => {
+                    cardRefs.current[a.id] = el
+                  }}
                   style={{ marginTop: idx === 0 ? 0 : stacked ? -108 : 12 }}
                   className="transition-all duration-300 ease-out motion-reduce:transition-none"
                 >
                   <button
                     type="button"
-                    onClick={() => setOpenId(open ? null : a.id)}
+                    onClick={() => toggleCardOpen(a.id)}
                     aria-expanded={open}
                     style={{ background: tier.bg }}
                     className={`relative flex h-[168px] w-full flex-col justify-between p-4 text-left shadow-[0_-8px_18px_rgba(0,0,0,0.35)] lg:h-[184px] ${tier.text} ${tier.extra} ${open ? 'rounded-t-2xl' : 'rounded-2xl'}`}
                   >
-                    <span className="flex items-start justify-between gap-2">
-                      <span className="min-w-0 font-semibold">
-                        {a.name}
+                    <span className="flex w-full items-center justify-between gap-2">
+                      {/* U13 (P19): Code always visible, name truncates with ellipsis */}
+                      <span className="flex min-w-0 flex-1 items-baseline gap-1.5 overflow-hidden">
                         {a.code && (
-                          <span className={`ml-2 text-xs font-normal ${tier.sub}`}>{a.code}</span>
+                          <span className={`shrink-0 text-xs font-semibold ${tier.sub}`}>
+                            {a.code}
+                          </span>
                         )}
+                        <span className="truncate font-semibold">{a.name}</span>
                         {!a.active && (
-                          <span className={`ml-2 text-xs ${tier.sub}`}>(ပိတ်ထားသည်)</span>
+                          <span className={`shrink-0 text-xs ${tier.sub}`}>(ပိတ်ထားသည်)</span>
                         )}
                       </span>
                       <span className="flex shrink-0 items-center gap-1.5">
+                        {/* U13 (P19): Explicit sign & text prefix, not colour alone */}
                         <span
-                          className={`font-bold tabular-nums ${t.outstanding < 0 ? tier.neg : ''}`}
+                          className={`whitespace-nowrap text-sm font-bold tabular-nums ${t.outstanding < 0 ? tier.neg : ''}`}
                         >
-                          {formatMMK(Math.abs(t.outstanding))}
+                          {formatSignedStripBalance(t.outstanding)}
                         </span>
                         <svg
                           viewBox="0 0 24 24"
@@ -501,7 +555,9 @@ export default function CollectionsPage() {
                       </span>
                     </span>
                     <span className="block space-y-1.5">
-                      <span className={`block text-xs ${tier.faint}`}>{t.outstanding < 0 ? 'ပိုပေးထားငွေ' : 'ကျန်ကြွေ'}</span>
+                      <span className={`block text-xs ${tier.faint}`}>
+                        {t.outstanding < 0 ? 'ပိုပေးထားငွေ' : 'ကျန်ကြွေး'}
+                      </span>
                       <span className="block text-[28px] font-bold leading-[1.3] tabular-nums">
                         {formatMMK(Math.abs(t.outstanding))}
                       </span>
@@ -522,99 +578,168 @@ export default function CollectionsPage() {
                   </button>
                   <div
                     aria-hidden={!open}
+                    inert={!open}
                     className={`grid transition-[grid-template-rows] duration-300 ease-out motion-reduce:transition-none ${open ? '[grid-template-rows:1fr]' : '[grid-template-rows:0fr]'}`}
                   >
                     <div className="min-h-0 overflow-hidden">
                       <div className="rounded-b-2xl border border-t-0 border-stone-200/90 bg-white p-4 shadow-card dark:border-neutral-800 dark:bg-neutral-900 lg:p-5">
-                        <div className="flex justify-end">
+                        {/* U13 (P19) + U16 (P22): 44px action buttons + open-card links */}
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap gap-2">
+                            <Link
+                              to={`/agents/${a.id}`}
+                              tabIndex={open ? undefined : -1}
+                              className={linkBtnCls}
+                            >
+                              ကိုယ်စားလှယ် စာမျက်နှာ
+                            </Link>
+                            <Link
+                              to={`/payments?agent=${a.id}`}
+                              tabIndex={open ? undefined : -1}
+                              className={linkBtnCls}
+                            >
+                              ငွေကောက်ခံရန်
+                            </Link>
+                          </div>
                           <button
+                            type="button"
+                            tabIndex={open ? undefined : -1}
                             onClick={() => setExpandedId(expanded ? null : a.id)}
                             className={detailBtnCls}
                           >
                             {expanded ? 'ပိတ်ရန်' : 'အသေးစိတ် စာရင်း'}
                           </button>
                         </div>
-                        <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2.5 text-sm lg:grid-cols-4">
+                        {/* U1 (P1): 5 breakdown tiles including damage charges */}
+                        <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2.5 text-sm lg:grid-cols-5">
                           <div>
                             <div className="text-xs font-medium text-stone-500 dark:text-neutral-400">
                               စုစုပေါင်း ကျသင့်ငွေ
                             </div>
-                            <div className="mt-0.5 font-semibold tabular-nums">{formatMMK(t.sales)}</div>
+                            <div className="mt-0.5 font-semibold tabular-nums">
+                              {formatMMK(t.sales)}
+                            </div>
                           </div>
                           <div>
                             <div className="text-xs font-medium text-stone-500 dark:text-neutral-400">
                               ပို့ချိန် လက်ခံရရှိငွေ
                             </div>
-                            <div className="mt-0.5 font-semibold tabular-nums">{formatMMK(t.cash)}</div>
+                            <div className="mt-0.5 font-semibold tabular-nums">
+                              {formatMMK(t.cash)}
+                            </div>
                           </div>
                           <div>
                             <div className="text-xs font-medium text-stone-500 dark:text-neutral-400">
                               နောက်မှ ကောက်ခံငွေ
                             </div>
-                            <div className="mt-0.5 font-semibold tabular-nums">{formatMMK(t.payments)}</div>
+                            <div className="mt-0.5 font-semibold tabular-nums">
+                              {formatMMK(t.payments)}
+                            </div>
                           </div>
                           <div>
                             <div className="text-xs font-medium text-stone-500 dark:text-neutral-400">
                               ကြွေးပယ်ဖျက်
                             </div>
-                            <div className="mt-0.5 font-semibold tabular-nums">{formatMMK(t.writeOffs)}</div>
+                            <div className="mt-0.5 font-semibold tabular-nums">
+                              {formatMMK(t.writeOffs)}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-xs font-medium text-stone-500 dark:text-neutral-400">
+                              ပျက်စီးမှု ဒဏ်ကြေး
+                            </div>
+                            <div className="mt-0.5 font-semibold tabular-nums">
+                              {formatMMK(t.damageCharges)}
+                            </div>
                           </div>
                         </div>
                         <div className="mt-3 flex items-center justify-between border-t border-stone-100 pt-3 dark:border-neutral-800">
-                          <span className="text-sm font-semibold">{t.outstanding < 0 ? 'ပိုပေးထားငွေ' : 'ကျန်ကြွေ'}</span>
+                          <span className="text-sm font-semibold">
+                            {t.outstanding < 0 ? 'ပိုပေးထားငွေ' : 'ကျန်ကြွေး'}
+                          </span>
                           <span
                             className={`font-bold tabular-nums ${t.outstanding > 0 ? 'text-red-600 dark:text-red-400' : ''}`}
                           >
                             {formatMMK(Math.abs(t.outstanding))}
                           </span>
                         </div>
-                        {expanded && !ledger[a.id] ? (
+                        {/* Expanded ledger unmounts when card closes (U13/P19) */}
+                        {expanded && (
                           <div className="mt-3 border-t border-stone-100 pt-3 dark:border-neutral-800">
-                            <LoadingState />
-                          </div>
-                        ) : expanded ? (
-                          <>
-                            {expandedLedger.length > ledgerShown && (
-                              <div className="mt-3 border-t border-stone-100 pt-3 text-center dark:border-neutral-800">
-                                <SecondaryButton
-                                  size="sm"
-                                  onClick={() => setLedgerShown((n) => n + 100)}
-                                >
-                                  မှတ်တမ်း အဟောင်းများ ထပ်ပြမည်
-                                </SecondaryButton>
-                              </div>
+                            <div className="mb-2 flex items-center justify-between gap-2">
+                              <span className="text-xs font-medium text-stone-500 dark:text-neutral-400">
+                                ငွေစာရင်း အသေးစိတ် ({expandedLedger.length} ခု)
+                              </span>
+                              <SecondaryButton
+                                size="sm"
+                                disabled={ledgerBusyId === a.id}
+                                onClick={() => refreshExpandedLedger(a.id)}
+                              >
+                                {ledgerBusyId === a.id ? 'ဖတ်နေပါတယ်…' : 'ပြန်ဖတ်ရန်'}
+                              </SecondaryButton>
+                            </div>
+                            {ledgerError && (
+                              <p className="mb-2 text-xs text-red-600" role="alert">
+                                {ledgerError}
+                              </p>
                             )}
-                            <ul className="mt-3 divide-y divide-stone-100 border-t border-stone-100 dark:divide-neutral-800 dark:border-neutral-800">
-                              {visibleLedger.map(({ line, balance }) => (
-                                <li key={line.key} className="flex items-center justify-between gap-2 py-2.5 text-sm">
-                                  <div>
-                                    <span className="font-medium">{line.label}</span>{' '}
-                                    <span className="text-stone-500 dark:text-neutral-400">
-                                      {line.date}
-                                      {line.detail ? ` · ${line.detail}` : ''}
-                                    </span>
+                            {!ledger[a.id] ? (
+                              <LoadingState />
+                            ) : (
+                              <>
+                                {expandedLedger.length > ledgerShown && (
+                                  <div className="mb-2 text-center">
+                                    <SecondaryButton
+                                      size="sm"
+                                      onClick={() =>
+                                        setLedgerShown((n) => n + LEDGER_PAGE_STEP)
+                                      }
+                                    >
+                                      ထပ်ပြမည် ({Math.min(ledgerShown, expandedLedger.length)}/
+                                      {expandedLedger.length})
+                                    </SecondaryButton>
                                   </div>
-                                  <div className="text-right">
-                                    {!line.bottleOnly && (
-                                      <div className="font-medium tabular-nums">
-                                        {line.delta >= 0 ? '+' : ''}
-                                        {formatMMK(line.delta)}
-                                      </div>
-                                    )}
-                                    <div className="text-xs text-stone-500 tabular-nums dark:text-neutral-400">
-                                      ကျန် {formatMMK(balance)}
-                                    </div>
-                                  </div>
-                                </li>
-                              ))}
-                              {expandedLedger.length === 0 && (
-                                <li className="py-2.5 text-sm text-stone-500 dark:text-neutral-400">
-                                  စာရင်း မရှိသေးပါ
-                                </li>
-                              )}
-                            </ul>
-                          </>
-                        ) : null}
+                                )}
+                                <ul className="divide-y divide-stone-100 dark:divide-neutral-800">
+                                  {visibleLedger.map(({ line, balance }) => {
+                                    const timeStr = formatTime12hYangon(line.createdAt)
+                                    return (
+                                      <li
+                                        key={line.key}
+                                        className="flex items-center justify-between gap-2 py-2.5 text-sm"
+                                      >
+                                        <div>
+                                          <span className="font-medium">{line.label}</span>{' '}
+                                          <span className="text-stone-500 dark:text-neutral-400">
+                                            {line.date}
+                                            {timeStr ? ` · ${timeStr}` : ''}
+                                            {line.detail ? ` · ${line.detail}` : ''}
+                                          </span>
+                                        </div>
+                                        <div className="text-right">
+                                          {!line.bottleOnly && (
+                                            <div className="font-medium tabular-nums">
+                                              {line.delta >= 0 ? '+' : ''}
+                                              {formatMMK(line.delta)}
+                                            </div>
+                                          )}
+                                          <div className="text-xs text-stone-500 tabular-nums dark:text-neutral-400">
+                                            ကျန် {formatMMK(balance)}
+                                          </div>
+                                        </div>
+                                      </li>
+                                    )
+                                  })}
+                                  {expandedLedger.length === 0 && (
+                                    <li className="py-2.5 text-sm text-stone-500 dark:text-neutral-400">
+                                      စာရင်း မရှိသေးပါ
+                                    </li>
+                                  )}
+                                </ul>
+                              </>
+                            )}
+                          </div>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -624,146 +749,208 @@ export default function CollectionsPage() {
             {visibleAgents.length === 0 && <EmptyState text="ကိုယ်စားလှယ် မရှိသေးပါ" />}
           </div>
 
-          <Card className="space-y-3">
-            <CardTitle>ကောက်ခံမှု အစီရင်ခံစာ</CardTitle>
-            <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-              <Field label="ကိုယ်စားလှယ်">
-                <select
-                  value={fAgent}
-                  onChange={(e) => setFAgent(e.target.value)}
-                  className={inputCls}
-                >
-                  <option value="">အားလုံး</option>
-                  {agents.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field label="ထည့်သွင်းသူ">
-                <select
-                  value={fBy}
-                  onChange={(e) => setFBy(e.target.value)}
-                  className={inputCls}
-                >
-                  <option value="">အားလုံး</option>
-                  {profiles.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {personName(p)}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field label="ရက်စ မှ">
-                <input
-                  type="date"
-                  value={fFrom}
-                  onChange={(e) => setFFrom(e.target.value)}
-                  className={inputCls}
-                />
-              </Field>
-              <Field label="ရက်စ အထိ">
-                <input
-                  type="date"
-                  value={fTo}
-                  onChange={(e) => setFTo(e.target.value)}
-                  className={inputCls}
-                />
-              </Field>
-            </div>
-            {(fFrom || fTo) && (
-              <div>
-                <SecondaryButton
-                  size="sm"
-                  onClick={() => {
-                    setFFrom('')
-                    setFTo('')
-                  }}
-                >
-                  ရက်အပိုင်း ရှင်းရန်
-                </SecondaryButton>
+          {/* U12 (P18) + U2 (P3) + U15 (P21) + U16 (P22): Lazy Collections Report */}
+          <div ref={reportSectionRef} className="space-y-3">
+            <Card className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <CardTitle>ကောက်ခံမှု အစီရင်ခံစာ</CardTitle>
+                {!reportActivated && (
+                  <SecondaryButton size="sm" onClick={() => setReportActivated(true)}>
+                    အစီရင်ခံစာ ဖွင့်ရန်
+                  </SecondaryButton>
+                )}
               </div>
-            )}
-            <p className="rounded-xl bg-brand-50 px-3.5 py-2.5 text-sm font-medium dark:bg-brand-950/40">
-              စုစုပေါင်း {filteredPayments.length} ခု ·{' '}
-              <span className="tabular-nums">{formatMMK(reportTotal)}</span>
-            </p>
-          </Card>
-
-          {filteredPayments.length === 0 ? (
-            <EmptyState text="ကောက်ခံမှု မှတ်တမ် မရှိပါ" />
-          ) : (
-            <>
-              {/* Phone / tablet: one card per record. */}
-              <ul className="space-y-3 lg:hidden">
-                {visiblePayments.map((p) => (
-                  <li key={p.id} className={`${cardCls} p-3.5`}>
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="font-semibold">{p.agent_name ?? agentName(p.agent_id)}</div>
-                      <div className="font-bold tabular-nums">{formatMMK(p.amount)}</div>
-                    </div>
-                    <div className="mt-0.5 text-sm text-stone-500 dark:text-neutral-400">
-                      {p.payment_date} · {METHOD_LABELS[p.method] ?? p.method} · ထည့်သွင်းသူ{' '}
-                      {usernameOf(p.created_by)}
-                      {p.received_by && p.received_by !== p.created_by
-                        ? ` · လက်ခံသူ ${usernameOf(p.received_by)}`
-                        : ''}
-                      {p.notes ? ` · ${p.notes}` : ''}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-
-              {/* Desktop: table. */}
-              <div className={`${cardCls} hidden overflow-x-auto lg:block`}>
-                <table className="w-full min-w-[820px] text-sm">
-                  <thead>
-                    <tr className="border-b border-stone-200 bg-stone-50/80 text-left text-stone-500 dark:border-neutral-800 dark:bg-neutral-800/50 dark:text-neutral-400">
-                      <th className={`${thCls} pl-4`}>ကိုယ်စားလှယ်</th>
-                      <th className={thCls}>ရက်စွဲ</th>
-                      <th className={thCls}>နည်းလမ်း</th>
-                      <th className={thCls}>ထည့်သွင်းသူ</th>
-                      <th className={`${thCls} pr-4 text-right`}>ပမာဏ (ကျပ်)</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {visiblePayments.map((p) => (
-                      <tr
-                        key={p.id}
-                        className="border-b border-stone-100 align-top last:border-0 dark:border-neutral-800/70"
-                      >
-                        <td className="px-3 py-3 pl-4">
-                          <div className="font-medium">{p.agent_name ?? agentName(p.agent_id)}</div>
-                          {p.notes && <div className="text-xs opacity-60">{p.notes}</div>}
-                        </td>
-                        <td className={`${tdCls} whitespace-nowrap`}>{p.payment_date}</td>
-                        <td className="px-3 py-3">{METHOD_LABELS[p.method] ?? p.method}</td>
-                        <td className="px-3 py-3">
-                          {usernameOf(p.created_by)}
-                          {p.received_by && p.received_by !== p.created_by && (
-                            <div className="text-xs opacity-60">
-                              လက်ခံသူ {usernameOf(p.received_by)}
-                            </div>
-                          )}
-                        </td>
-                        <td className={`${tdCls} pr-4 text-right font-semibold`}>
-                          {formatMMK(p.amount)}
-                        </td>
-                      </tr>
+              <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+                <Field label="ကိုယ်စားလှယ်">
+                  <select
+                    value={fAgent}
+                    onChange={(e) => {
+                      setReportActivated(true)
+                      setFAgent(e.target.value)
+                    }}
+                    className={inputCls}
+                  >
+                    <option value="">အားလုံး</option>
+                    {agents.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                      </option>
                     ))}
-                  </tbody>
-                </table>
+                  </select>
+                </Field>
+                <Field label="ထည့်သွင်းသူ">
+                  <select
+                    value={fBy}
+                    onFocus={() => setReportActivated(true)}
+                    onChange={(e) => {
+                      setReportActivated(true)
+                      setFBy(e.target.value)
+                    }}
+                    className={inputCls}
+                  >
+                    <option value="">အားလုံး</option>
+                    {profiles.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {personName(p)}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="ရက်စွဲ မှ">
+                  <input
+                    type="date"
+                    value={fFrom}
+                    onChange={(e) => {
+                      setReportActivated(true)
+                      setFFrom(e.target.value)
+                    }}
+                    className={inputCls}
+                  />
+                </Field>
+                <Field label="ရက်စွဲ အထိ">
+                  <input
+                    type="date"
+                    value={fTo}
+                    onChange={(e) => {
+                      setReportActivated(true)
+                      setFTo(e.target.value)
+                    }}
+                    className={inputCls}
+                  />
+                </Field>
               </div>
-              {filteredPayments.length > reportShown && (
-                <div className="pt-1 text-center">
-                  <SecondaryButton size="sm" onClick={() => setReportShown((n) => n + 100)}>
-                    ထပ်ပြမည် ({reportShown}/{filteredPayments.length})
+              {(fFrom || fTo) && (
+                <div>
+                  <SecondaryButton
+                    size="sm"
+                    onClick={() => {
+                      setReportActivated(true)
+                      setFFrom('')
+                      setFTo('')
+                    }}
+                  >
+                    ရက်အပိုင်း ရှင်းရန်
                   </SecondaryButton>
                 </div>
               )}
-            </>
-          )}
+              {reportActivated && !reportLoading && !reportError && (
+                <p className="rounded-xl bg-brand-50 px-3.5 py-2.5 text-sm font-medium tabular-nums dark:bg-brand-950/40">
+                  စုစုပေါင်း {reportStats.count} ခု · {formatMMK(reportStats.total)} ·
+                  ကိုယ်စားလှယ် {reportStats.agentCount} ဦး
+                  <span className="mt-0.5 block text-xs font-normal text-stone-600 dark:text-neutral-300">
+                    ငွေသား {formatMMK(reportStats.cash)} · ဒစ်ဂျစ်တယ်{' '}
+                    {formatMMK(reportStats.digital)}
+                  </span>
+                </p>
+              )}
+            </Card>
+
+            {reportError && (
+              <Banner
+                tone="red"
+                action={
+                  <SecondaryButton size="sm" onClick={loadReport}>
+                    ပြန်စမ်းပါ
+                  </SecondaryButton>
+                }
+              >
+                <span role="alert">{reportError}</span>
+              </Banner>
+            )}
+
+            {!reportActivated ? null : reportLoading ? (
+              <LoadingState />
+            ) : filteredPayments.length === 0 ? (
+              <EmptyState text="ကောက်ခံမှု မှတ်တမ်း မရှိပါ" />
+            ) : (
+              <>
+                {/* Phone / tablet: one card per record. */}
+                <ul className="space-y-3 lg:hidden">
+                  {visiblePayments.map((p) => {
+                    const timeStr = formatTime12hYangon(p.created_at)
+                    return (
+                      <li key={p.id} className={`${cardCls} p-3.5`}>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="font-semibold">
+                            {p.agent_name ?? agentName(p.agent_id)}
+                          </div>
+                          <div className="font-bold tabular-nums">{formatMMK(p.amount)}</div>
+                        </div>
+                        <div className="mt-0.5 text-sm text-stone-500 dark:text-neutral-400">
+                          {p.payment_date}
+                          {timeStr ? ` · ${timeStr}` : ''} ·{' '}
+                          {PAYMENT_METHOD_LABELS[p.method] ?? p.method} · ထည့်သွင်းသူ{' '}
+                          {usernameOf(p.created_by)}
+                          {p.received_by && p.received_by !== p.created_by
+                            ? ` · လက်ခံသူ ${usernameOf(p.received_by)}`
+                            : ''}
+                          {p.notes ? ` · ${p.notes}` : ''}
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ul>
+
+                {/* Desktop: table. */}
+                <div className={`${cardCls} hidden overflow-x-auto lg:block`}>
+                  <table className="w-full min-w-[820px] text-sm">
+                    <thead>
+                      <tr className="border-b border-stone-200 bg-stone-50/80 text-left text-stone-500 dark:border-neutral-800 dark:bg-neutral-800/50 dark:text-neutral-400">
+                        <th className={`${thCls} pl-4`}>ကိုယ်စားလှယ်</th>
+                        <th className={thCls}>ရက်စွဲ</th>
+                        <th className={thCls}>နည်းလမ်း</th>
+                        <th className={thCls}>ထည့်သွင်းသူ</th>
+                        <th className={`${thCls} pr-4 text-right`}>ပမာဏ (ကျပ်)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visiblePayments.map((p) => {
+                        const timeStr = formatTime12hYangon(p.created_at)
+                        return (
+                          <tr
+                            key={p.id}
+                            className="border-b border-stone-100 align-top last:border-0 dark:border-neutral-800/70"
+                          >
+                            <td className="px-3 py-3 pl-4">
+                              <div className="font-medium">
+                                {p.agent_name ?? agentName(p.agent_id)}
+                              </div>
+                              {p.notes && <div className="text-xs opacity-60">{p.notes}</div>}
+                            </td>
+                            <td className={`${tdCls} whitespace-nowrap`}>
+                              <div>{p.payment_date}</div>
+                              {timeStr && <div className="text-xs opacity-60">{timeStr}</div>}
+                            </td>
+                            <td className="px-3 py-3">
+                              {PAYMENT_METHOD_LABELS[p.method] ?? p.method}
+                            </td>
+                            <td className="px-3 py-3">
+                              {usernameOf(p.created_by)}
+                              {p.received_by && p.received_by !== p.created_by && (
+                                <div className="text-xs opacity-60">
+                                  လက်ခံသူ {usernameOf(p.received_by)}
+                                </div>
+                              )}
+                            </td>
+                            <td className={`${tdCls} pr-4 text-right font-semibold`}>
+                              {formatMMK(p.amount)}
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                {filteredPayments.length > reportShown && (
+                  <div className="pt-1 text-center">
+                    <SecondaryButton size="sm" onClick={() => setReportShown((n) => n + 100)}>
+                      ထပ်ပြမည် ({reportShown}/{filteredPayments.length})
+                    </SecondaryButton>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
         </>
       )}
     </div>
