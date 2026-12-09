@@ -198,6 +198,41 @@ describe('homeDashboard (Home UI Pack B)', () => {
       })
       expect(rows[0].name).toBe('အခြား ဝန်ထမ်း')
     })
+
+    it('excludes non-cash digital payments from handover badge expected math (Fix Pack H — H-I / H3)', () => {
+      const rows = buildEmployeeSummaries({
+        entries: [
+          { delivered_qty: 10, returned_qty: 10, amount: 10000, amount_collected: 10000, created_by: 's1', received_by: 's1' },
+        ],
+        payments: [
+          { amount: 50000, method: 'kbzpay', created_by: 's1', received_by: 's1' },
+          { amount: 40000, method: 'wavepay', created_by: 's2', received_by: 's2' },
+        ],
+        names,
+        roles,
+        handovers: [{ employee_id: 's1', expected: 10000, received: 10000 }],
+        includeHandover: true,
+      })
+      const byId = new Map(rows.map((r) => [r.id, r]))
+      // s1 has 10,000 physical cash + 50,000 kbzpay -> handover of 10,000 MATCHES!
+      expect(byId.get('s1')).toMatchObject({
+        cash: 10000,
+        cashPayments: 0,
+        digitalPayments: 50000,
+        cashExpected: 10000,
+        totalCash: 60000,
+        handover: { kind: 'match', diff: 0, label: 'ကိုက်ညီ' },
+      })
+      // s2 has ONLY 40,000 wavepay (0 physical cash) -> NOT pending handover!
+      expect(byId.get('s2')).toMatchObject({
+        cash: 0,
+        cashPayments: 0,
+        digitalPayments: 40000,
+        cashExpected: 0,
+        totalCash: 40000,
+        handover: { kind: 'none', diff: null, label: '' },
+      })
+    })
   })
 
   describe('freshness lifecycle helpers', () => {

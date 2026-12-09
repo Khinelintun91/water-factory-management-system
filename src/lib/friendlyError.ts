@@ -40,6 +40,12 @@ const BURMESE_BODY_CODES = [
   'duplicate_code',
   'invalid_phone',
   'invalid_link_profile',
+  'self_handover_locked',
+  'note_required',
+  'invalid_received',
+  'invalid_employee',
+  'invalid_employee_role',
+  'invalid_date',
 ] as const
 
 function rawMessage(err: unknown): string {
