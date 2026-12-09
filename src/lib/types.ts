@@ -179,6 +179,7 @@ export interface AgentSettlement {
   price_diff: number
   price_diff_kind: 'none' | 'extra_pay' | 'price_drop'
   forfeiture_income: number
+  credit_refund?: number
   net_refund: number
   agent_owes: number
   note: string | null

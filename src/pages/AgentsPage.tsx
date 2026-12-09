@@ -1,12 +1,20 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../lib/supabase'
 import { friendlyError } from '../lib/friendlyError'
-import { formatMoneyInput, parseMoneyDigits, parseMoneyInt } from '../lib/moneyInput'
-import { formatMMK, personName, todayYangon, type Agent } from '../lib/types'
+import { parseMoneyInt } from '../lib/moneyInput'
+import { formatMMK, personName, type Agent } from '../lib/types'
 import { FACE_TIERS, cardTierForSales, type FaceTier } from '../lib/cardFace'
 import {
+  formatAgentsSignedStripBalance,
+  getInlineNumberPendingValue,
+  sortAgentsNumericByCode,
+  validateAgentPhone,
+} from '../lib/agentsHelpers'
+import { MoneyInput } from '../components/MoneyInput'
+import {
+  Banner,
   EmptyState,
   Field,
   LoadingState,
@@ -19,9 +27,9 @@ import {
 
 interface AgentRow extends Agent {
   phone: string | null
-  held: number
-  outstanding: number
-  sales: number
+  held: number | null
+  outstanding: number | null
+  tier: FaceTier
 }
 
 /** An existing agent login account not yet linked to any agent record. */
@@ -33,30 +41,93 @@ interface LinkableProfile {
 
 type EditableField = 'default_unit_price' | 'deposit_per_bottle' | 'credit_limit'
 
-/** Inline numeric field for owner/manager: saves on blur when changed. */
+/**
+ * Explicit-confirm inline numeric editor (G12/A4):
+ * - NEVER saves on blur.
+ * - Uses caret-preserving <MoneyInput /> (>= 44px target).
+ * - Shows `old → new` diff with explicit ✓ သိမ်း / ✗ မသိမ်း buttons.
+ * - Escape or ✗ restores the stored value.
+ */
 function InlineNumber({
   value,
+  disabled,
+  tabIndex,
+  formatVal,
   onSave,
 }: {
   value: number
-  onSave: (v: number) => void
+  disabled?: boolean
+  tabIndex?: number
+  formatVal?: (n: number) => string
+  onSave: (v: number) => Promise<void>
 }) {
   const [draft, setDraft] = useState(String(value))
+  const [saving, setSaving] = useState(false)
+
   useEffect(() => {
     setDraft(String(value))
   }, [value])
+
+  const pendingVal = getInlineNumberPendingValue(value, draft)
+  const fmt = formatVal ?? formatMMK
+
+  async function commit() {
+    if (pendingVal === null || saving || disabled) return
+    setSaving(true)
+    try {
+      await onSave(pendingVal)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  function cancel() {
+    setDraft(String(value))
+  }
+
   return (
-    <input
-      value={formatMoneyInput(draft)}
-      inputMode="numeric"
-      onChange={(e) => setDraft(parseMoneyDigits(e.target.value))}
-      onBlur={() => {
-        const v = parseMoneyInt(draft)
-        setDraft(String(v))
-        if (v !== value) onSave(v)
-      }}
-      className="min-h-[40px] w-28 rounded-lg border border-stone-300 px-2 py-1.5 text-right text-sm tabular-nums outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/40 dark:border-neutral-700 dark:bg-neutral-900"
-    />
+    <div className="flex flex-col items-end gap-1.5">
+      <MoneyInput
+        value={draft}
+        onValueChange={setDraft}
+        disabled={disabled || saving}
+        tabIndex={tabIndex}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            e.preventDefault()
+            cancel()
+          }
+        }}
+        className="min-h-[44px] w-32 rounded-lg border border-stone-300 px-2.5 py-1.5 text-right text-sm tabular-nums outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/40 dark:border-neutral-700 dark:bg-neutral-900"
+      />
+      {pendingVal !== null && (
+        <div className="flex flex-col items-end gap-1 text-xs">
+          <span className="font-medium text-amber-800 tabular-nums dark:text-amber-300">
+            {fmt(value)} → {fmt(pendingVal)}
+          </span>
+          <div className="flex gap-1.5">
+            <button
+              type="button"
+              disabled={saving || disabled}
+              tabIndex={tabIndex}
+              onClick={() => void commit()}
+              className="inline-flex min-h-[44px] items-center rounded-lg bg-brand-600 px-3 text-xs font-semibold text-white transition active:scale-[0.98] disabled:opacity-50"
+            >
+              {saving ? 'သိမ်းနေ…' : '✓ သိမ်း'}
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              tabIndex={tabIndex}
+              onClick={cancel}
+              className="inline-flex min-h-[44px] items-center rounded-lg border border-stone-300 bg-white px-3 text-xs font-medium text-stone-700 transition active:scale-[0.98] dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200"
+            >
+              ✗ မသိမ်း
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -65,12 +136,17 @@ export default function AgentsPage() {
   const canManage = isOM
   const [rows, setRows] = useState<AgentRow[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
   const [okMsg, setOkMsg] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [openId, setOpenId] = useState<string | null>(null)
+  const [confirmToggleId, setConfirmToggleId] = useState<string | null>(null)
+  const [toggleBusyId, setToggleBusyId] = useState<string | null>(null)
+  const reqIdRef = useRef(0)
+  const cardRefs = useRef<Record<string, HTMLDivElement | null>>({})
 
-  // Add-agent form
+  // Add-agent form (top of page — owner-approved placement)
   const [name, setName] = useState('')
   const [code, setCode] = useState('')
   const [phone, setPhone] = useState('')
@@ -83,11 +159,10 @@ export default function AgentsPage() {
   const [initDepPrice, setInitDepPrice] = useState('')
   const [linkUserId, setLinkUserId] = useState('')
   const [linkable, setLinkable] = useState<LinkableProfile[]>([])
+  const [confirmCreate, setConfirmCreate] = useState(false)
+  const [addBusy, setAddBusy] = useState(false)
+  const confirmCreateRef = useRef<HTMLDivElement | null>(null)
 
-  // Factory defaults from app_settings prefill the price / deposit fields
-  // (SettingsPage maintains them). Loaded once on mount; a field is only
-  // prefilled while it still holds its initial '0', so anything the user
-  // has already typed wins. Unset (or zero) settings keep the old '0'.
   const [defaultPrice, setDefaultPrice] = useState('')
   const [defaultDeposit, setDefaultDeposit] = useState('')
   useEffect(() => {
@@ -117,168 +192,257 @@ export default function AgentsPage() {
     }
   }, [])
 
+  // G9 (A7) + G14 (A9): Zero per-agent agent_outstanding() loop; ZERO failing
+  // RPCs for staff (staff calls agent_card_basics + agent_held_totals only).
+  // Every query checks .error honestly.
   const load = useCallback(async () => {
+    const req = ++reqIdRef.current
     setLoading(true)
-    const { data: agents } = await supabase
-      .from('agents')
-      .select('*')
-      .order('code', { ascending: true })
-    // Phone numbers come from agent_contacts. RLS decides who sees them:
-    // owner/manager get rows, staff get none — so staff simply see '—'.
-    // Bottles-held per agent comes from the agent_held_totals RPC (0021),
-    // which sums delivered − returned server-side; this page previously
-    // downloaded every daily_entries row just for that one number.
-    const [{ data: contacts }, { data: heldRows }, { data: summaryRows }] = await Promise.all([
-      supabase.from('agent_contacts').select('agent_id, phone'),
-      supabase.rpc('agent_held_totals'),
-      supabase.rpc('collections_summary'),
-    ])
-    const phoneByAgent = new Map<string, string>()
-    for (const c of (contacts ?? []) as { agent_id: string; phone: string }[]) {
-      phoneByAgent.set(c.agent_id, c.phone)
+    setLoadError(null)
+    try {
+      if (canManage) {
+        const [agRes, ctRes, heldRes, sumRes] = await Promise.all([
+          supabase.from('agents').select('*'),
+          supabase.from('agent_contacts').select('agent_id, phone'),
+          supabase.rpc('agent_held_totals'),
+          supabase.rpc('collections_summary'),
+        ])
+        if (req !== reqIdRef.current) return
+        if (agRes.error) throw new Error(agRes.error.message)
+
+        const errs: string[] = []
+        if (ctRes.error) errs.push(friendlyError(ctRes.error))
+        if (heldRes.error) errs.push(friendlyError(heldRes.error))
+        if (sumRes.error) errs.push(friendlyError(sumRes.error))
+        if (errs.length > 0) setLoadError(errs[0])
+
+        const phoneByAgent = new Map<string, string>()
+        if (!ctRes.error) {
+          for (const c of (ctRes.data ?? []) as { agent_id: string; phone: string }[]) {
+            phoneByAgent.set(c.agent_id, c.phone)
+          }
+        }
+        const heldByAgent = new Map<string, number>()
+        if (!heldRes.error) {
+          for (const h of (heldRes.data ?? []) as { agent_id: string; held: number }[]) {
+            heldByAgent.set(h.agent_id, Number(h.held) || 0)
+          }
+        }
+        const summaryByAgent = new Map<string, { sales: number; outstanding: number }>()
+        if (!sumRes.error) {
+          for (const r of (sumRes.data ?? []) as {
+            agent_id: string | null
+            sales: number
+            outstanding: number
+          }[]) {
+            if (r.agent_id) {
+              summaryByAgent.set(r.agent_id, {
+                sales: Number(r.sales) || 0,
+                outstanding: Number(r.outstanding) || 0,
+              })
+            }
+          }
+        }
+
+        const sorted = sortAgentsNumericByCode((agRes.data ?? []) as Agent[])
+        setRows(
+          sorted.map((a) => {
+            const sum = sumRes.error ? null : (summaryByAgent.get(a.id) ?? { sales: 0, outstanding: 0 })
+            const tier: FaceTier = a.closed_at
+              ? 'black'
+              : sum
+                ? cardTierForSales(sum.sales)
+                : 'black'
+            return {
+              ...a,
+              phone: ctRes.error ? null : (phoneByAgent.get(a.id) ?? null),
+              held: heldRes.error ? null : (heldByAgent.get(a.id) ?? 0),
+              outstanding: sum ? sum.outstanding : null,
+              tier,
+            }
+          }),
+        )
+      } else {
+        // Staff view: NEVER call OM-only collections_summary() or agent_contacts.
+        const [agRes, heldRes, tierRes] = await Promise.all([
+          supabase.from('agents').select('*'),
+          supabase.rpc('agent_held_totals'),
+          supabase.rpc('agent_card_basics'),
+        ])
+        if (req !== reqIdRef.current) return
+        if (agRes.error) throw new Error(agRes.error.message)
+
+        const errs: string[] = []
+        if (heldRes.error) errs.push(friendlyError(heldRes.error))
+        if (tierRes.error) errs.push(friendlyError(tierRes.error))
+        if (errs.length > 0) setLoadError(errs[0])
+
+        const heldByAgent = new Map<string, number>()
+        if (!heldRes.error) {
+          for (const h of (heldRes.data ?? []) as { agent_id: string; held: number }[]) {
+            heldByAgent.set(h.agent_id, Number(h.held) || 0)
+          }
+        }
+        const tierByAgent = new Map<string, FaceTier>()
+        if (!tierRes.error) {
+          for (const t of (tierRes.data ?? []) as { agent_id: string; tier: FaceTier }[]) {
+            tierByAgent.set(t.agent_id, t.tier)
+          }
+        }
+
+        const sorted = sortAgentsNumericByCode((agRes.data ?? []) as Agent[])
+        setRows(
+          sorted.map((a) => ({
+            ...a,
+            phone: null,
+            held: heldRes.error ? null : (heldByAgent.get(a.id) ?? 0),
+            outstanding: null,
+            tier: a.closed_at ? 'black' : (tierByAgent.get(a.id) ?? 'black'),
+          })),
+        )
+      }
+    } catch (err) {
+      if (req !== reqIdRef.current) return
+      setLoadError(friendlyError(err))
+      setRows([])
+    } finally {
+      if (req === reqIdRef.current) setLoading(false)
     }
-    const salesByAgent = new Map<string, number>()
-    for (const r of (summaryRows ?? []) as { agent_id: string | null; sales: number }[]) {
-      if (r.agent_id) salesByAgent.set(r.agent_id, Number(r.sales) || 0)
-    }
-    const heldByAgent = new Map<string, number>()
-    for (const h of (heldRows ?? []) as { agent_id: string; held: number }[]) {
-      heldByAgent.set(h.agent_id, Number(h.held) || 0)
-    }
-    const list = (agents ?? []) as Agent[]
-    // Outstanding comes from the server RPC (single source of truth for the
-    // sales − cash − payments − write-offs balance).
-    const outstanding = await Promise.all(
-      list.map(async (a) => {
-        const { data } = await supabase.rpc('agent_outstanding', { p_agent: a.id })
-        return typeof data === 'number' ? data : 0
-      }),
-    )
-    setRows(
-      list.map((a, i) => ({
-        ...a,
-        phone: phoneByAgent.get(a.id) ?? null,
-        held: heldByAgent.get(a.id) ?? 0,
-        outstanding: outstanding[i] ?? 0,
-        sales: salesByAgent.get(a.id) ?? 0,
-      })),
-    )
-    setLoading(false)
-  }, [])
+  }, [canManage])
 
   useEffect(() => {
-    load()
+    void load()
   }, [load])
 
-  // Existing agent accounts (primary role 'agent') that are not linked to
-  // an agent record yet — offered in the create form's account picker.
-  // Updating profiles.agent_id is primary-owner-only in RLS, so co_owner /
-  // manager do not fetch or submit this picker.
   const loadLinkable = useCallback(async () => {
     if (!isPrimaryOwner) return
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('profiles')
       .select('id, username, display_name, role, agent_id')
       .eq('role', 'agent')
       .is('agent_id', null)
       .order('username', { ascending: true })
-    setLinkable((data ?? []) as LinkableProfile[])
+    if (!error) setLinkable((data ?? []) as LinkableProfile[])
   }, [isPrimaryOwner])
 
   useEffect(() => {
-    loadLinkable()
+    void loadLinkable()
   }, [loadLinkable])
 
-  async function onAdd(e: FormEvent) {
+  // G16: Scroll opened card into view.
+  useEffect(() => {
+    if (!openId) return
+    const el = cardRefs.current[openId]
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  }, [openId])
+
+  useEffect(() => {
+    if (confirmCreate && confirmCreateRef.current) {
+      confirmCreateRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    }
+  }, [confirmCreate])
+
+  const depPriceNum = parseMoneyInt(deposit)
+  const unitPriceNum = parseMoneyInt(unitPrice)
+  const creditLimitNum = parseMoneyInt(creditLimit)
+  const initDepBottlesNum = parseMoneyInt(initDepBottles)
+  const initDepPriceNum = initDepPrice !== '' ? parseMoneyInt(initDepPrice) : depPriceNum
+  const selectedLinkProfile = useMemo(
+    () => linkable.find((p) => p.id === linkUserId) ?? null,
+    [linkable, linkUserId],
+  )
+
+  function onRequestAdd(e: FormEvent) {
     e.preventDefault()
+    if (addBusy) return
     setMsg(null)
     setOkMsg(null)
-    const { data, error } = await supabase
-      .from('agents')
-      .insert({
-        name: name.trim(),
-        code: code.trim() || null,
-        address: address.trim() || null,
-        deposit_per_bottle: Number(deposit) || 0,
-        default_unit_price: Number(unitPrice) || 0,
-        credit_limit: Number(creditLimit) || 0,
-        notes: agentNotes.trim() || null,
-      })
-      .select('id')
-      .single()
-    if (error) {
-      setMsg(friendlyError(error))
+    if (!name.trim()) {
+      setMsg('ကိုယ်စားလှယ် အမည် ထည့်ပါ')
       return
     }
-    const newId = (data as { id: string }).id
-    // Partial failures (phone / opening deposit) report themselves via the
-    // red msg area; only a fully clean create gets the success message.
-    let hadIssue = false
-    if (phone.trim()) {
-      const { error: cErr } = await supabase
-        .from('agent_contacts')
-        .insert({ agent_id: newId, phone: phone.trim() })
-      if (cErr) {
-        hadIssue = true
-        setMsg(`Agent ဆောက်ပြီးပါပြီ၊ ဖုန်းနံပါတ် သိမ်း၍ မရပါ: ${friendlyError(cErr)}`)
-      }
+    const phoneErr = validateAgentPhone(phone)
+    if (phoneErr) {
+      setMsg(phoneErr)
+      return
     }
-    // Optional opening deposit goes straight into the deposits ledger.
-    const depBottles = Number(initDepBottles) || 0
-    if (depBottles > 0) {
-      const depPrice = Number(initDepPrice) || Number(deposit) || 0
-      const { error: dErr } = await supabase.from('agent_deposits').insert({
-        agent_id: newId,
-        deposit_date: todayYangon(),
-        bottles: depBottles,
-        price_per_bottle: depPrice,
-        amount: depBottles * depPrice,
-        note: 'အစအပေါင်',
-      })
-      if (dErr) {
-        hadIssue = true
-        setMsg(`Agent ဆောက်ပြီးပါပြီ၊ အစအပေါင် သိမ်း၍ မရပါ: ${friendlyError(dErr)}`)
-      }
-    }
-    // Optional: link an existing agent login account to the new agent (owner only).
-    if (isPrimaryOwner && linkUserId) {
-      const { error: lErr } = await supabase
-        .from('profiles')
-        .update({ agent_id: newId })
-        .eq('id', linkUserId)
-      if (lErr) {
-        hadIssue = true
-        setMsg(`Agent ဆောက်ပြီးပါပြီ၊ အကောင့် ချိတ်ဆက်၍ မရပါ: ${friendlyError(lErr)}`)
-      }
-    }
-    if (!hadIssue) {
-      let text = `‘${name.trim()}’ ကို ဆောက်ပြီးပါပြီ`
-      if (depBottles > 0) {
-        text += ` — အပေါင် ${depBottles.toLocaleString('en-US')} ဗူး ထည့်ပြီးပါပြီ`
-      }
-      setOkMsg(text)
-    }
-    setName('')
-    setCode('')
-    setPhone('')
-    setAddress('')
-    setDeposit(defaultDeposit || '0')
-    setUnitPrice(defaultPrice || '0')
-    setCreditLimit('0')
-    setAgentNotes('')
-    setInitDepBottles('')
-    setInitDepPrice('')
-    setLinkUserId('')
-    await load()
-    await loadLinkable()
+    setConfirmCreate(true)
   }
 
-  async function toggleActive(a: AgentRow) {
+  // G10 (A5/A3/A14): Atomic create via create_agent_full() RPC.
+  // Form is NEVER cleared on error.
+  async function doCreateAgent() {
+    if (addBusy) return
+    setAddBusy(true)
     setMsg(null)
     setOkMsg(null)
-    const { error } = await supabase.from('agents').update({ active: !a.active }).eq('id', a.id)
-    if (error) setMsg(friendlyError(error))
-    await load()
+    try {
+      const { error } = await supabase.rpc('create_agent_full', {
+        p_name: name.trim(),
+        p_code: code.trim() || null,
+        p_phone: phone.trim() || null,
+        p_address: address.trim() || null,
+        p_notes: agentNotes.trim() || null,
+        p_deposit_bottles: initDepBottlesNum,
+        p_deposit_price: depPriceNum,
+        p_credit_limit: creditLimitNum,
+        p_unit_price: unitPriceNum,
+        p_link_profile_id: isPrimaryOwner && linkUserId ? linkUserId : null,
+        p_init_deposit_price: initDepPrice !== '' ? initDepPriceNum : null,
+      })
+      if (error) {
+        setMsg(friendlyError(error))
+        setConfirmCreate(false)
+        return
+      }
+      let text = `‘${name.trim()}’ ကို ဆောက်ပြီးပါပြီ`
+      if (initDepBottlesNum > 0) {
+        text += ` — အပေါင် ${initDepBottlesNum.toLocaleString('en-US')} ဗူး ထည့်ပြီးပါပြီ`
+      }
+      setOkMsg(text)
+      setName('')
+      setCode('')
+      setPhone('')
+      setAddress('')
+      setDeposit(defaultDeposit || '0')
+      setUnitPrice(defaultPrice || '0')
+      setCreditLimit('0')
+      setAgentNotes('')
+      setInitDepBottles('')
+      setInitDepPrice('')
+      setLinkUserId('')
+      setConfirmCreate(false)
+      await Promise.all([load(), loadLinkable()])
+    } finally {
+      setAddBusy(false)
+    }
+  }
+
+  async function doToggleActive(a: AgentRow) {
+    if (toggleBusyId) return
+    setToggleBusyId(a.id)
+    setMsg(null)
+    setOkMsg(null)
+    try {
+      const nextActive = !a.active
+      const { error } = await supabase
+        .from('agents')
+        .update({ active: nextActive })
+        .eq('id', a.id)
+      if (error) {
+        setMsg(friendlyError(error))
+        return
+      }
+      setConfirmToggleId(null)
+      setOkMsg(
+        nextActive
+          ? `${a.name} ကို ပြန်ဖွင့်ပြီးပါပြီ`
+          : `${a.name} ကို ခဏနားထားပြီးပါပြီ`,
+      )
+      await load()
+    } finally {
+      setToggleBusyId(null)
+    }
   }
 
   async function saveField(a: AgentRow, field: EditableField, value: number) {
@@ -294,7 +458,9 @@ export default function AgentsPage() {
           ? 'ဒီလကို ပိတ်ထားလို့ ဈေးနှုန်း၊ အပေါင်၊ ကြွေးကန့်သတ် မပြင်နိုင်ပါ'
           : friendlyError(error),
       )
+      return
     }
+    setOkMsg('သိမ်းပြီးပါပြီ')
     await load()
   }
 
@@ -305,8 +471,6 @@ export default function AgentsPage() {
     (a.code ?? '').toLowerCase().includes(q) ||
     (a.phone ?? '').includes(q)
 
-  // Archived agents stay in the database (backup, ledger, audit). They
-  // leave this working list, which is what the archive button did.
   const listed = rows.filter((a) => !a.archived_at)
   const open = listed.filter((a) => !a.closed_at)
   const closed = listed.filter((a) => a.closed_at)
@@ -318,59 +482,59 @@ export default function AgentsPage() {
   const miniLabel = 'text-[11px] font-medium text-stone-500 dark:text-neutral-400'
   const miniValue = 'mt-0.5 text-sm font-bold tabular-nums'
 
-  // Face tiers by lifetime sales (shared cardTierForSales): fixed
-  // thresholds on each agent's own sales. Only agents still on this
-  // list get a tier, so an archived agent never affects the colours
-  // of the people who are left.
-  const tierByAgent = useMemo(
-    () =>
-      new Map(
-        rows
-          .filter((r) => !r.archived_at)
-          .map((r) => [r.id, cardTierForSales(r.sales)] as const),
-      ),
-    [rows],
-  )
-
   function renderCard(a: AgentRow, idx: number, arr: AgentRow[]) {
-    const open = openId === a.id
-    // Wallet stack in the owner's chosen style, face colour by sales
-    // tier: each face slides over the one above so only
-    // its strip — name + outstanding — shows; the last face shows in full.
-    // Tapping opens the detail body (contact, stat chips, inline edit
-    // fields, detail-page link) below the face.
+    const isOpen = openId === a.id
     const prevOpen = idx > 0 && openId === arr[idx - 1]?.id
-    const stacked = !open && idx > 0 && !prevOpen
-    // Face colour = sales tier (gold/white/black), like Collections; a
-    // settled agent is always black.
-    const tierName: FaceTier = a.closed_at ? 'black' : (tierByAgent.get(a.id) ?? 'black')
+    const stacked = !isOpen && idx > 0 && !prevOpen
+    const tierName: FaceTier = a.closed_at ? 'black' : a.tier
     const tier = FACE_TIERS[tierName]
+    const out = a.outstanding
+    const heldText = a.held === null ? '—' : `${a.held.toLocaleString('en-US')} ဗူး`
+
     return (
       <div
         key={a.id}
+        ref={(el) => {
+          cardRefs.current[a.id] = el
+        }}
         style={{ marginTop: idx === 0 ? 0 : stacked ? -108 : 12 }}
         className="transition-all duration-300 ease-out motion-reduce:transition-none"
       >
         <button
           type="button"
-          onClick={() => setOpenId(open ? null : a.id)}
-          aria-expanded={open}
+          onClick={() => {
+            setConfirmToggleId(null)
+            setOpenId(isOpen ? null : a.id)
+          }}
+          aria-expanded={isOpen}
           style={{ background: tier.bg }}
-          className={`relative flex h-[168px] w-full flex-col justify-between p-4 text-left shadow-[0_-8px_18px_rgba(0,0,0,0.35)] lg:h-[184px] ${tier.text} ${tier.extra} ${open ? 'rounded-t-2xl' : 'rounded-2xl'}`}
+          className={`relative flex h-[168px] w-full flex-col justify-between p-4 text-left shadow-[0_-8px_18px_rgba(0,0,0,0.35)] lg:h-[184px] ${tier.text} ${tier.extra} ${isOpen ? 'rounded-t-2xl' : 'rounded-2xl'}`}
         >
-          <span className="flex items-start justify-between gap-2">
-            <span className="min-w-0 font-semibold">
-              {a.name}
-              {a.code && <span className={`ml-2 text-xs font-normal ${tier.sub}`}>({a.code})</span>}
+          {/* G16: Code always visible, name truncates with ellipsis, paused uses နားထားသည် */}
+          <span className="flex w-full items-center justify-between gap-2">
+            <span className="flex min-w-0 flex-1 items-baseline gap-1.5 overflow-hidden">
+              {a.code && (
+                <span className={`shrink-0 text-xs font-semibold ${tier.sub}`}>{a.code}</span>
+              )}
+              <span className="truncate font-semibold">{a.name}</span>
               {!a.active && !a.closed_at && (
-                <span className={`ml-2 text-xs ${tier.sub}`}>(ပိတ်ထားသည်)</span>
+                <span className={`shrink-0 text-xs ${tier.sub}`}>(နားထားသည်)</span>
               )}
             </span>
             <span className="flex shrink-0 items-center gap-1.5">
+              {/* G16: Non-colour-only signed strip balance (+ ပိုပေး prefix for credit) */}
               <span
-                className={`font-bold tabular-nums ${a.outstanding > 0 ? (tierName === 'black' ? 'text-red-400' : 'text-red-600') : a.outstanding < 0 ? tier.neg : ''}`}
+                className={`whitespace-nowrap text-sm font-bold tabular-nums ${
+                  out !== null && out > 0
+                    ? tierName === 'black'
+                      ? 'text-red-400'
+                      : 'text-red-600'
+                    : out !== null && out < 0
+                      ? tier.neg
+                      : ''
+                }`}
               >
-                {formatMMK(Math.abs(a.outstanding))}
+                {out === null ? '—' : formatAgentsSignedStripBalance(out)}
               </span>
               <svg
                 viewBox="0 0 24 24"
@@ -379,7 +543,7 @@ export default function AgentsPage() {
                 strokeWidth="2.2"
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                className={`h-5 w-5 shrink-0 opacity-70 transition-transform ${open ? 'rotate-180' : ''}`}
+                className={`h-5 w-5 shrink-0 opacity-70 transition-transform ${isOpen ? 'rotate-180' : ''}`}
                 aria-hidden="true"
               >
                 <path d="m6 9 6 6 6-6" />
@@ -387,13 +551,14 @@ export default function AgentsPage() {
             </span>
           </span>
           <span className="block space-y-1.5">
-            <span className={`block text-xs ${tier.faint}`}>{a.outstanding < 0 ? 'ပိုပေးထားငွေ' : 'ရရန်ကျန်'}</span>
+            <span className={`block text-xs ${tier.faint}`}>
+              {out !== null && out < 0 ? 'ပိုပေးထားငွေ' : 'ရရန်ကျန်'}
+            </span>
             <span className="block text-[28px] font-bold leading-[1.3] tabular-nums">
-              {formatMMK(Math.abs(a.outstanding))}
+              {out === null ? '—' : formatMMK(Math.abs(out))}
             </span>
             <span className={`block text-xs ${tier.sub}`}>
-              ကိုင်ထားဗူး {a.held.toLocaleString('en-US')} ဗူး · အပေါင်ငွေ/ဗူး{' '}
-              {formatMMK(a.deposit_per_bottle)}
+              ကိုင်ထားဗူး {heldText} · အပေါင်ငွေ/ဗူး {formatMMK(a.deposit_per_bottle)}
             </span>
           </span>
           <span
@@ -406,9 +571,12 @@ export default function AgentsPage() {
             </svg>
           </span>
         </button>
+
+        {/* G16: inert={!isOpen} removes collapsed bodies from tab order */}
         <div
-          aria-hidden={!open}
-          className={`grid transition-[grid-template-rows] duration-300 ease-out motion-reduce:transition-none ${open ? '[grid-template-rows:1fr]' : '[grid-template-rows:0fr]'}`}
+          aria-hidden={!isOpen}
+          inert={!isOpen}
+          className={`grid transition-[grid-template-rows] duration-300 ease-out motion-reduce:transition-none ${isOpen ? '[grid-template-rows:1fr]' : '[grid-template-rows:0fr]'}`}
         >
           <div className="min-h-0 overflow-hidden">
             <div className="rounded-b-2xl border border-t-0 border-stone-200/90 bg-white p-4 shadow-card dark:border-neutral-800 dark:bg-neutral-900">
@@ -418,31 +586,92 @@ export default function AgentsPage() {
                   {a.address ? ` · ${a.address}` : ''}
                   {a.closed_at && <span className={`ml-2 ${chipCls}`}>စာရင်းပိတ်ပြီး</span>}
                 </div>
-                {canManage && !a.closed_at && (
-                  <SecondaryButton size="sm" onClick={() => toggleActive(a)} className="shrink-0">
-                    {a.active ? 'ပိတ်' : 'ဖွင့်'}
+                {canManage && !a.closed_at && confirmToggleId !== a.id && (
+                  <SecondaryButton
+                    size="sm"
+                    tabIndex={isOpen ? undefined : -1}
+                    onClick={() => setConfirmToggleId(a.id)}
+                    className="min-h-[44px] shrink-0"
+                  >
+                    {a.active ? 'နားထား' : 'ပြန်ဖွင့်'}
                   </SecondaryButton>
                 )}
               </div>
+
+              {/* G13: Explicit confirmation + busy lock for pause/resume */}
+              {canManage && !a.closed_at && confirmToggleId === a.id && (
+                <div className="mt-2.5 space-y-2 rounded-xl border border-amber-300 bg-amber-50/70 p-3 text-xs dark:border-amber-800 dark:bg-amber-950/30">
+                  <p className="font-medium">
+                    {a.active
+                      ? `${a.name} ကို ခဏနားထားမလား? (ရေပို့အသစ် ပိတ်သွားမည်၊ ဗူးခွံပြန်ယူနှင့် ငွေကောက် ဆက်လုပ်နိုင်ပါသည်)`
+                      : `${a.name} ကို ပြန်ဖွင့်မလား?`}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <PrimaryButton
+                      size="sm"
+                      disabled={toggleBusyId === a.id}
+                      tabIndex={isOpen ? undefined : -1}
+                      onClick={() => void doToggleActive(a)}
+                    >
+                      {toggleBusyId === a.id
+                        ? 'လုပ်ဆောင်နေ…'
+                        : a.active
+                          ? 'သေချာပါတယ်, နားထားမည်'
+                          : 'သေချာပါတယ်, ပြန်ဖွင့်မည်'}
+                    </PrimaryButton>
+                    <SecondaryButton
+                      size="sm"
+                      disabled={toggleBusyId === a.id}
+                      tabIndex={isOpen ? undefined : -1}
+                      onClick={() => setConfirmToggleId(null)}
+                    >
+                      မလုပ်တော့ပါ
+                    </SecondaryButton>
+                  </div>
+                </div>
+              )}
+
+              {/* G16: >= 44px quick links to detail & closeout (old-app parity) */}
               {canManage && (
-                <div className="mt-2">
+                <div className="mt-2.5 flex flex-wrap gap-2">
                   <Link
                     to={`/agents/${a.id}`}
-                    className="text-sm font-medium text-brand-700 underline underline-offset-2 dark:text-brand-300"
+                    tabIndex={isOpen ? undefined : -1}
+                    className="inline-flex min-h-[44px] items-center rounded-lg bg-brand-50 px-3.5 text-sm font-medium text-brand-700 transition active:scale-[0.98] dark:bg-brand-950/50 dark:text-brand-300"
                   >
                     အသေးစိတ် စာမျက်နှာ
                   </Link>
+                  {!a.closed_at && (
+                    <Link
+                      to={`/closeout/${a.id}`}
+                      tabIndex={isOpen ? undefined : -1}
+                      className="inline-flex min-h-[44px] items-center rounded-lg border border-stone-200 bg-white px-3.5 text-sm font-medium text-stone-700 transition active:scale-[0.98] dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200"
+                    >
+                      စာရင်းပိတ်ရန်
+                    </Link>
+                  )}
                 </div>
               )}
+
               <div className="mt-3 grid grid-cols-3 gap-2">
                 <div className="rounded-xl bg-stone-50 p-2.5 dark:bg-neutral-800/70">
                   <div className={miniLabel}>ကိုင်ထားဗူး</div>
-                  <div className={miniValue}>{a.held.toLocaleString('en-US')} ဗူး</div>
+                  <div className={miniValue}>{heldText}</div>
                 </div>
                 <div className="rounded-xl bg-stone-50 p-2.5 dark:bg-neutral-800/70">
-                  <div className={miniLabel}>{a.outstanding < 0 ? 'ပိုပေးထားငွေ' : 'ရရန်ကျန်'}</div>
-                  <div className={`${miniValue} ${a.outstanding > 0 ? 'text-red-600 dark:text-red-400' : a.outstanding < 0 ? 'text-emerald-600 dark:text-emerald-400' : ''}`}>
-                    {formatMMK(Math.abs(a.outstanding))}
+                  <div className={miniLabel}>
+                    {out !== null && out < 0 ? 'ပိုပေးထားငွေ' : 'ရရန်ကျန်'}
+                  </div>
+                  <div
+                    className={`${miniValue} ${
+                      out !== null && out > 0
+                        ? 'text-red-600 dark:text-red-400'
+                        : out !== null && out < 0
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : ''
+                    }`}
+                  >
+                    {out === null ? '—' : formatMMK(Math.abs(out))}
                   </div>
                 </div>
                 <div className="rounded-xl bg-stone-50 p-2.5 dark:bg-neutral-800/70">
@@ -450,31 +679,48 @@ export default function AgentsPage() {
                   <div className={miniValue}>{formatMMK(a.deposit_per_bottle)}</div>
                 </div>
               </div>
-              <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2.5 border-t border-stone-100 pt-3 text-sm dark:border-neutral-800">
-                <label className="flex items-center justify-between gap-1">
-                  <span className="opacity-75">ဈေးနှုန်း/ဗူး</span>
+
+              {/* G12: Explicit confirm InlineNumber fields (NO silent blur save) */}
+              <div className="mt-3 space-y-2.5 border-t border-stone-100 pt-3 text-sm dark:border-neutral-800">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="pt-2.5 opacity-75">ဈေးနှုန်း/ဗူး</span>
                   {canManage && !a.closed_at ? (
-                    <InlineNumber value={a.default_unit_price} onSave={(v) => saveField(a, 'default_unit_price', v)} />
+                    <InlineNumber
+                      value={a.default_unit_price}
+                      tabIndex={isOpen ? undefined : -1}
+                      onSave={(v) => saveField(a, 'default_unit_price', v)}
+                    />
                   ) : (
-                    <span>{formatMMK(a.default_unit_price)}</span>
+                    <span className="pt-2.5 tabular-nums">{formatMMK(a.default_unit_price)}</span>
                   )}
-                </label>
-                <label className="flex items-center justify-between gap-1">
-                  <span className="opacity-75">အပေါင်ငွေ/ဗူး</span>
+                </div>
+                <div className="flex items-start justify-between gap-2">
+                  <span className="pt-2.5 opacity-75">အပေါင်ငွေ/ဗူး</span>
                   {canManage && !a.closed_at ? (
-                    <InlineNumber value={a.deposit_per_bottle} onSave={(v) => saveField(a, 'deposit_per_bottle', v)} />
+                    <InlineNumber
+                      value={a.deposit_per_bottle}
+                      tabIndex={isOpen ? undefined : -1}
+                      onSave={(v) => saveField(a, 'deposit_per_bottle', v)}
+                    />
                   ) : (
-                    <span>{formatMMK(a.deposit_per_bottle)}</span>
+                    <span className="pt-2.5 tabular-nums">{formatMMK(a.deposit_per_bottle)}</span>
                   )}
-                </label>
-                <label className="flex items-center justify-between gap-1">
-                  <span className="opacity-75">ကြွေး ကန့်သတ်</span>
+                </div>
+                <div className="flex items-start justify-between gap-2">
+                  <span className="pt-2.5 opacity-75">ကြွေး ကန့်သတ်</span>
                   {canManage && !a.closed_at ? (
-                    <InlineNumber value={a.credit_limit} onSave={(v) => saveField(a, 'credit_limit', v)} />
+                    <InlineNumber
+                      value={a.credit_limit}
+                      tabIndex={isOpen ? undefined : -1}
+                      formatVal={(n) => (n > 0 ? formatMMK(n) : 'မကန့်သတ်')}
+                      onSave={(v) => saveField(a, 'credit_limit', v)}
+                    />
                   ) : (
-                    <span>{a.credit_limit > 0 ? formatMMK(a.credit_limit) : 'မကန့်သတ်'}</span>
+                    <span className="pt-2.5 tabular-nums">
+                      {a.credit_limit > 0 ? formatMMK(a.credit_limit) : 'မကန့်သတ်'}
+                    </span>
                   )}
-                </label>
+                </div>
               </div>
             </div>
           </div>
@@ -487,12 +733,36 @@ export default function AgentsPage() {
     <div className="space-y-4 lg:space-y-6">
       <PageHeader title="ကိုယ်စားလှယ်များ" subtitle="ကိုင်ထားဗူး၊ ရရန်ကျန်နှင့် အပေါင် အခြေအနေ" />
 
-      {msg && (
-        <p className="text-sm text-red-600" role="alert">
-          {msg}
-        </p>
+      {loadError && (
+        <Banner
+          tone="red"
+          action={
+            <SecondaryButton size="sm" onClick={() => void load()}>
+              ပြန်စမ်းပါ
+            </SecondaryButton>
+          }
+        >
+          <span role="alert">{loadError}</span>
+        </Banner>
       )}
-      {okMsg && <p className="text-sm font-medium text-brand-700 dark:text-brand-300">{okMsg}</p>}
+
+      {msg && (
+        <Banner tone="red">
+          <span role="alert">{msg}</span>
+        </Banner>
+      )}
+      {okMsg && (
+        <Banner
+          tone="brand"
+          action={
+            <SecondaryButton size="sm" onClick={() => setOkMsg(null)}>
+              ပိတ်မည်
+            </SecondaryButton>
+          }
+        >
+          {okMsg}
+        </Banner>
+      )}
 
       <div className="relative">
         <svg
@@ -517,62 +787,103 @@ export default function AgentsPage() {
       </div>
 
       {canManage && (
-        <form onSubmit={onAdd} className={`${cardCls} space-y-3 p-4 lg:p-5`}>
+        <form onSubmit={onRequestAdd} className={`${cardCls} space-y-3 p-4 lg:p-5`}>
           <div className="text-base font-semibold">ကိုယ်စားလှယ်အသစ် ထည့်ရန်</div>
           <Field label="အမည်">
-            <input value={name} onChange={(e) => setName(e.target.value)} required className={inputCls} />
+            <input
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value)
+                setConfirmCreate(false)
+              }}
+              required
+              className={inputCls}
+            />
           </Field>
           <div className="grid grid-cols-2 gap-2.5">
             <Field label="ကုဒ် (ရှိလျှင်)">
-              <input value={code} onChange={(e) => setCode(e.target.value)} className={inputCls} />
+              <input
+                value={code}
+                onChange={(e) => {
+                  setCode(e.target.value)
+                  setConfirmCreate(false)
+                }}
+                className={inputCls}
+              />
             </Field>
             <Field label="ဖုန်းနံပါတ်">
-              <input value={phone} onChange={(e) => setPhone(e.target.value)} className={inputCls} />
+              <input
+                value={phone}
+                onChange={(e) => {
+                  setPhone(e.target.value)
+                  setConfirmCreate(false)
+                }}
+                inputMode="tel"
+                className={inputCls}
+              />
             </Field>
           </div>
           <Field label="လိပ်စာ (ရှိလျှင်)">
-            <input value={address} onChange={(e) => setAddress(e.target.value)} className={inputCls} />
+            <input
+              value={address}
+              onChange={(e) => {
+                setAddress(e.target.value)
+                setConfirmCreate(false)
+              }}
+              className={inputCls}
+            />
           </Field>
           <div className="grid grid-cols-2 gap-2.5">
             <Field label="ဗူးတစ်ဗူးလျှင် အပေါင်ငွေ (ကျပ်)">
-              <input
-                value={formatMoneyInput(deposit)}
-                onChange={(e) => setDeposit(parseMoneyDigits(e.target.value))}
-                inputMode="numeric"
+              <MoneyInput
+                value={deposit}
+                onValueChange={(v) => {
+                  setDeposit(v)
+                  setConfirmCreate(false)
+                }}
                 className={inputCls}
               />
             </Field>
             <Field label="ဗူးတစ်ဗူး ရောင်းဈေး (ကျပ်)">
-              <input
-                value={formatMoneyInput(unitPrice)}
-                onChange={(e) => setUnitPrice(parseMoneyDigits(e.target.value))}
-                inputMode="numeric"
-                className={inputCls}
-              />
-            </Field>
-            <Field label="ကြွေးကန့်သတ်ချက် (ကျပ်၊ 0 = မကန့်သတ်)">
-              <input
-                value={formatMoneyInput(creditLimit)}
-                onChange={(e) => setCreditLimit(parseMoneyDigits(e.target.value))}
-                inputMode="numeric"
+              <MoneyInput
+                value={unitPrice}
+                onValueChange={(v) => {
+                  setUnitPrice(v)
+                  setConfirmCreate(false)
+                }}
                 className={inputCls}
               />
             </Field>
           </div>
+          {/* G16: Credit limit gets a balanced full-width row on phone */}
+          <Field label="ကြွေးကန့်သတ်ချက် (ကျပ်၊ 0 = မကန့်သတ်)">
+            <MoneyInput
+              value={creditLimit}
+              onValueChange={(v) => {
+                setCreditLimit(v)
+                setConfirmCreate(false)
+              }}
+              className={inputCls}
+            />
+          </Field>
           <div className="grid grid-cols-2 gap-2.5">
             <Field label="အပေါင်ယူမည့် ဗူး (မထည့်လည်းရ)">
-              <input
-                value={formatMoneyInput(initDepBottles)}
-                onChange={(e) => setInitDepBottles(parseMoneyDigits(e.target.value))}
-                inputMode="numeric"
+              <MoneyInput
+                value={initDepBottles}
+                onValueChange={(v) => {
+                  setInitDepBottles(v)
+                  setConfirmCreate(false)
+                }}
                 className={inputCls}
               />
             </Field>
             <Field label="အပေါင် ဈေးနှုန်း (၁ ဗူး)">
-              <input
-                value={formatMoneyInput(initDepPrice)}
-                onChange={(e) => setInitDepPrice(parseMoneyDigits(e.target.value))}
-                inputMode="numeric"
+              <MoneyInput
+                value={initDepPrice}
+                onValueChange={(v) => {
+                  setInitDepPrice(v)
+                  setConfirmCreate(false)
+                }}
                 placeholder="အပေါင်ငွေ အတိုင်း"
                 className={inputCls}
               />
@@ -582,7 +893,18 @@ export default function AgentsPage() {
             <Field label="ချိတ်ဆက်မည့် အကောင့် (ရွေးချယ်နိုင်)">
               <select
                 value={linkUserId}
-                onChange={(e) => setLinkUserId(e.target.value)}
+                onChange={(e) => {
+                  const nextId = e.target.value
+                  setLinkUserId(nextId)
+                  setConfirmCreate(false)
+                  // G10: Auto-fill name when empty (old-app parity)
+                  if (nextId && !name.trim()) {
+                    const picked = linkable.find((p) => p.id === nextId)
+                    if (picked) {
+                      setName(picked.display_name?.trim() || picked.username)
+                    }
+                  }
+                }}
                 className={inputCls}
               >
                 <option value="">မချိတ်ဆက်ပါ</option>
@@ -595,21 +917,111 @@ export default function AgentsPage() {
             </Field>
           )}
           <Field label="မှတ်ချက်">
-            <input value={agentNotes} onChange={(e) => setAgentNotes(e.target.value)} className={inputCls} />
+            <input
+              value={agentNotes}
+              onChange={(e) => {
+                setAgentNotes(e.target.value)
+                setConfirmCreate(false)
+              }}
+              className={inputCls}
+            />
           </Field>
-          <PrimaryButton type="submit" className="w-full">
-            ထည့်ရန်
-          </PrimaryButton>
+
+          {!confirmCreate ? (
+            <PrimaryButton type="submit" disabled={addBusy} className="w-full">
+              ထည့်ရန်
+            </PrimaryButton>
+          ) : (
+            <div
+              ref={confirmCreateRef}
+              className="space-y-2 rounded-2xl border-2 border-accent-400 bg-accent-50 p-4 text-sm dark:border-accent-700 dark:bg-amber-950/30"
+            >
+              <div className="text-base font-bold">သိမ်းမည့် အချက်အလက် စစ်ဆေးပါ</div>
+              <dl className="space-y-1 text-xs">
+                <div className="flex justify-between gap-2">
+                  <dt className="opacity-75">အမည်</dt>
+                  <dd className="font-semibold">{name.trim()}</dd>
+                </div>
+                {code.trim() && (
+                  <div className="flex justify-between gap-2">
+                    <dt className="opacity-75">ကုဒ်</dt>
+                    <dd className="font-medium">{code.trim()}</dd>
+                  </div>
+                )}
+                {phone.trim() && (
+                  <div className="flex justify-between gap-2">
+                    <dt className="opacity-75">ဖုန်းနံပါတ်</dt>
+                    <dd className="font-medium tabular-nums">{phone.trim()}</dd>
+                  </div>
+                )}
+                <div className="flex justify-between gap-2">
+                  <dt className="opacity-75">ဗူးတစ်ဗူး ရောင်းဈေး</dt>
+                  <dd className="font-medium tabular-nums">{formatMMK(unitPriceNum)}</dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="opacity-75">ဗူးတစ်ဗူးလျှင် အပေါင်ငွေ</dt>
+                  <dd className="font-medium tabular-nums">{formatMMK(depPriceNum)}</dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="opacity-75">ကြွေး ကန့်သတ်</dt>
+                  <dd className="font-medium tabular-nums">
+                    {creditLimitNum > 0 ? formatMMK(creditLimitNum) : 'မကန့်သတ်'}
+                  </dd>
+                </div>
+                {initDepBottlesNum > 0 && (
+                  <div className="flex justify-between gap-2 font-semibold">
+                    <dt>အစအပေါင်</dt>
+                    <dd className="tabular-nums">
+                      {initDepBottlesNum.toLocaleString('en-US')} ဗူး ×{' '}
+                      {formatMMK(initDepPriceNum)} ={' '}
+                      {formatMMK(initDepBottlesNum * initDepPriceNum)}
+                    </dd>
+                  </div>
+                )}
+                {selectedLinkProfile && (
+                  <div className="flex justify-between gap-2 font-semibold">
+                    <dt>ချိတ်ဆက်မည့် အကောင့်</dt>
+                    <dd>
+                      {selectedLinkProfile.display_name?.trim()
+                        ? `${personName(selectedLinkProfile)} (${selectedLinkProfile.username})`
+                        : selectedLinkProfile.username}
+                    </dd>
+                  </div>
+                )}
+              </dl>
+              {selectedLinkProfile && (
+                <p className="rounded-lg border border-red-300 bg-red-50 px-2.5 py-1.5 text-xs font-semibold text-red-700 dark:border-red-800 dark:bg-red-950/50 dark:text-red-300">
+                  ⚠️ ချိတ်ဆက်ပြီးရင် ပြန်ပြင်၍ မရပါ
+                </p>
+              )}
+              <div className="flex gap-2 pt-1">
+                <PrimaryButton
+                  type="button"
+                  disabled={addBusy}
+                  onClick={() => void doCreateAgent()}
+                  className="flex-1"
+                >
+                  {addBusy ? 'သိမ်းနေပါတယ်…' : 'အတည်ပြုမည်'}
+                </PrimaryButton>
+                <SecondaryButton
+                  type="button"
+                  disabled={addBusy}
+                  onClick={() => setConfirmCreate(false)}
+                >
+                  ပြန်ပြင်မည်
+                </SecondaryButton>
+              </div>
+            </div>
+          )}
         </form>
       )}
-
 
       {loading ? (
         <LoadingState />
       ) : (
         <>
           {open.length === 0 ? (
-            <EmptyState text="မရှိသေးပါ" />
+            <EmptyState text={loadError ? 'ဖတ်၍ မရပါ' : 'မရှိသေးပါ'} />
           ) : displayOpen.length === 0 ? (
             <EmptyState text="ရှာတွေ့ခြင်း မရှိပါ" />
           ) : (

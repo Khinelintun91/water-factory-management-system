@@ -126,17 +126,24 @@ select testkit.assert_true(
      from agents where id = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'),
   'close columns unchanged after rejected clear and change');
 
--- Same closed values written back, plus an AgentsPage field, on a closed row.
+-- Same closed values written back with a non-business column (notes) on a closed row
+-- succeeds without disturbing close columns; business fields (G5/0065) are locked.
 update agents
    set closed_at = closed_at,
        closed_by = closed_by,
-       default_unit_price = 360
+       notes = 'closed note ok'
  where id = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 select testkit.assert_true(
-  (select default_unit_price = 360
+  (select notes = 'closed note ok'
       and closed_by = '11111111-1111-4111-8111-111111111111'
      from agents where id = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'),
-  'closed agent price edit does not disturb close columns');
+  'closed agent non-business edit does not disturb close columns');
+select testkit.assert_error('agent_closed',
+  $$update agents
+       set closed_at = closed_at,
+           closed_by = closed_by,
+           default_unit_price = 360
+     where id = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'$$);
 
 -- Flag must not survive to a later direct update in this transaction.
 select testkit.assert_error('close_columns_locked',
