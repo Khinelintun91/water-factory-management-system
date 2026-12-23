@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { LogOut, X } from 'lucide-react'
 import { useAuth } from './context/AuthContext'
 import { supabase } from './lib/supabase'
-import { personName, ROLE_LABELS } from './lib/types'
+import { personName, ROLE_LABELS, type Role } from './lib/types'
 import LoginPage from './pages/LoginPage'
 import HomePage from './pages/HomePage'
 import AgentsPage from './pages/AgentsPage'
@@ -27,11 +28,17 @@ import SettingsPage from './pages/SettingsPage'
 import NotificationBell from './components/NotificationBell'
 import ThemeToggle from './components/ThemeToggle'
 import ScrollNav from './components/ScrollNav'
-import { DropIcon, MoreIcon, NavIcon } from './components/icons'
+import { DropIcon, ICON_STROKE, MoreIcon, NavIcon } from './components/icons'
 import { Card, LoadingState, PrimaryButton, SecondaryButton } from './components/ui'
 import { applyStoredTheme } from './lib/theme'
 import { applyLanguage } from './lib/i18n'
 import { canAccessRoute } from './lib/roles'
+import {
+  getGroupedNav,
+  getPhoneTabs,
+  getVisibleNavItems,
+  isNavActive,
+} from './lib/navConfig'
 
 applyStoredTheme()
 applyLanguage()
@@ -50,42 +57,6 @@ function useFactoryName(): string {
       })
   }, [])
   return name
-}
-
-const NAV: {
-  to: string
-  label: string
-  agentLabel?: string
-  roles: string[]
-  primaryOwnerOnly?: boolean
-}[] = [
-  { to: '/', label: 'ပင်မ', roles: ['owner', 'manager', 'staff', 'agent'] },
-  { to: '/entries', label: 'ပို့ဆောင်မှုများ', roles: ['owner', 'manager', 'staff', 'agent'] },
-  { to: '/payments', label: 'ငွေကောက်ခံမှုများ', agentLabel: 'ငွေပေးချေမှုများ', roles: ['owner', 'manager', 'staff', 'agent'] },
-  { to: '/agents', label: 'ကိုယ်စားလှယ်များ', roles: ['owner', 'manager', 'staff'] },
-  { to: '/collections', label: 'ကောက်ခံမှုနှင့် ကြွေးစာရင်း', roles: ['owner', 'manager'] },
-  { to: '/inventory', label: 'ဗူးလက်ကျန်', roles: ['owner', 'manager'] },
-  { to: '/agent-monitor', label: 'ဗူးစောင့်ကြည့်', roles: ['owner', 'manager'] },
-  { to: '/expenses', label: 'အသုံးစရိတ်များ', roles: ['owner', 'manager'] },
-  { to: '/payroll', label: 'လစာ', roles: ['owner', 'manager'] },
-  { to: '/reports', label: 'အစီရင်ခံစာ', roles: ['owner', 'manager'] },
-  { to: '/handover', label: 'ငွေလွှဲအပ်', roles: ['owner', 'manager'] },
-  { to: '/data-quality', label: 'ဒေတာ စစ်ဆေးမှု', roles: ['owner', 'manager'] },
-  { to: '/history', label: 'ပြောင်းလဲမှုမှတ်တမ်း', roles: ['owner', 'manager'] },
-  { to: '/disputes', label: 'အငြင်းပွားမှုများ', roles: ['owner', 'manager', 'agent'] },
-  { to: '/damage-items', label: 'ပျက်စီးမှု ဈေးနှုန်းများ', roles: ['owner'], primaryOwnerOnly: true },
-  { to: '/users', label: 'အသုံးပြုသူများ', roles: ['owner'], primaryOwnerOnly: true },
-  { to: '/my', label: 'ကျွန်ုပ်၏ စာရင်း', roles: ['agent'] },
-  { to: '/settings', label: 'ဆက်တင်', roles: ['owner', 'manager', 'staff', 'agent'] },
-]
-
-/** Which nav item the current path belongs to (detail pages highlight
- *  their parent section, e.g. an agent detail / close-out highlights
- *  Agents). */
-function isNavActive(to: string, pathname: string): boolean {
-  if (to === '/') return pathname === '/'
-  if (to === '/agents') return pathname.startsWith('/agents') || pathname.startsWith('/closeout')
-  return pathname === to || pathname.startsWith(`${to}/`)
 }
 
 /** Route-level role gate (defense in depth; RLS remains the real boundary).
@@ -126,20 +97,20 @@ export default function App() {
   } = useAuth()
   const factoryName = useFactoryName()
   const location = useLocation()
-  const [moreOpen, setMoreOpen] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
 
-  // The "more" sheet closes whenever the route changes / on Escape.
+  // The phone "မီနူး" sheet closes whenever the route changes / on Escape.
   useEffect(() => {
-    setMoreOpen(false)
+    setMenuOpen(false)
   }, [location.pathname])
   useEffect(() => {
-    if (!moreOpen) return
+    if (!menuOpen) return
     function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') setMoreOpen(false)
+      if (e.key === 'Escape') setMenuOpen(false)
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [moreOpen])
+  }, [menuOpen])
 
   if (!configured) {
     return (
@@ -173,14 +144,14 @@ export default function App() {
         <div className="grid min-h-dvh place-items-center p-6">
           <Card className="w-full max-w-md text-center">
             <h1 className="text-lg font-bold">ချိတ်ဆက်မှု ပြဿနာ ရှိပါတယ်</h1>
-            <p className="mt-2 text-sm text-stone-600 dark:text-neutral-300">
+            <p className="mt-2 text-sm text-slate-600 dark:text-sky-200/80">
               အင်တာနက် ချိတ်ဆက်မှုကို စစ်ဆေးပြီး ပြန်ကြိုးစား ကြည့်ပါ
             </p>
             <PrimaryButton onClick={refreshProfile} className="mt-4 w-full">
               ပြန်ကြိုးစားရန်
             </PrimaryButton>
             <SecondaryButton onClick={signOut} className="mt-3 w-full">
-              ထွက်ရန်
+              အကောင့်မှ ထွက်ရန်
             </SecondaryButton>
           </Card>
         </div>
@@ -195,11 +166,11 @@ export default function App() {
         <div className="grid min-h-dvh place-items-center p-6">
           <Card className="w-full max-w-md text-center">
             <h1 className="text-lg font-bold">အကောင့် မှတ်တမ်း မတွေ့ပါ</h1>
-            <p className="mt-2 text-sm text-stone-600 dark:text-neutral-300">
+            <p className="mt-2 text-sm text-slate-600 dark:text-sky-200/80">
               ဒီအကောင့်အတွက် အသုံးပြုသူ မှတ်တမ်း မရှိသေးပါ — ပိုင်ရှင်ကို ဆက်သွယ်ပါ
             </p>
             <PrimaryButton onClick={signOut} className="mt-4 w-full">
-              ထွက်ရန်
+              အကောင့်မှ ထွက်ရန်
             </PrimaryButton>
           </Card>
         </div>
@@ -213,91 +184,120 @@ export default function App() {
     )
   }
 
-  // Agents see their own-side wording for shared destinations (money flows
-  // agent → factory: he pays, never receives). Keyed on the primary role,
-  // the same gate the pages themselves use; every other role's labels are
-  // exactly the NAV defaults.
-  const nav = NAV.filter((n) =>
-    canAccessRoute(n, { roles: roles as never, isPrimaryOwner }),
-  ).map((n) =>
-    profile.role === 'agent' && n.agentLabel ? { ...n, label: n.agentLabel } : n,
-  )
-
-  // Phone bottom tabs: the role's primary destinations in priority order,
-  // up to four; everything else lives under "More".
-  const TAB_PRIORITY = ['/', '/entries', '/agents', '/collections', '/payments', '/my', '/disputes']
-  const tabs = TAB_PRIORITY.filter((p) => nav.some((n) => n.to === p))
-    .slice(0, 4)
-    .map((p) => nav.find((n) => n.to === p)!)
-  const moreActive =
+  const authInfo = { roles: roles as Role[], isPrimaryOwner }
+  const visibleNav = getVisibleNavItems(authInfo, profile.role)
+  const groupedNav = getGroupedNav(authInfo, profile.role)
+  const tabs = getPhoneTabs(visibleNav)
+  const menuActive =
     !tabs.some((t) => isNavActive(t.to, location.pathname)) &&
-    nav.some((n) => isNavActive(n.to, location.pathname))
+    visibleNav.some((n) => isNavActive(n.to, location.pathname))
 
   const tabItemCls = (active: boolean) =>
-    `flex flex-col items-center justify-center gap-0.5 px-0 py-1 text-center ${
+    `flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-full px-1 py-1 text-center transition active:scale-95 ${
       active
-        ? 'font-semibold text-brand-700 dark:text-brand-300'
-        : 'text-stone-500 dark:text-neutral-400'
+        ? 'bg-brand-500/15 font-semibold text-brand-700 dark:bg-sky-400/20 dark:text-sky-300'
+        : 'text-slate-600 hover:text-brand-700 dark:text-sky-200/75 dark:hover:text-sky-100'
     }`
 
   return (
     <div className="min-h-dvh">
-      {/* Tablet icon rail (768-1023px) / desktop sidebar (>=1024px). */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[76px] flex-col border-r border-stone-200/90 bg-white dark:border-neutral-800 dark:bg-neutral-900 md:flex lg:w-64 print:hidden">
-        <div className="flex items-center justify-center gap-2.5 px-3 pb-2 pt-4 lg:justify-start lg:px-5">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-700 text-white shadow-sm">
-            <DropIcon className="h-6 w-6" />
+      {/* Tablet icon rail (768–1023px) / desktop grouped sidebar (>=1024px). */}
+      <aside className="glass-surface-strong fixed inset-y-0 left-0 z-30 hidden w-[76px] flex-col border-r md:flex lg:w-64 print:hidden">
+        <div className="flex items-center justify-center gap-2.5 px-3 pb-3 pt-4 lg:justify-start lg:px-5">
+          <span className="brand-gradient flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl text-white shadow-md shadow-sky-500/30">
+            <DropIcon className="h-5 w-5" />
           </span>
           <span className="hidden min-w-0 lg:block">
-            <span className="block truncate font-bold leading-tight">{factoryName}</span>
-            <span className="block text-xs text-stone-500 dark:text-neutral-400">
+            <span className="block truncate font-bold leading-tight text-[#0c2338] dark:text-sky-50">
+              {factoryName}
+            </span>
+            <span className="block text-xs text-slate-500 dark:text-sky-200/70">
               စီမံခန့်ခွဲမှုစနစ်
             </span>
           </span>
         </div>
-        <nav className="flex-1 space-y-1 overflow-y-auto px-2 py-3 lg:px-3" aria-label="Menu">
-          {nav.map((n) => {
-            const active = isNavActive(n.to, location.pathname)
-            return (
-              <Link
-                key={n.to}
-                to={n.to}
-                aria-current={active ? 'page' : undefined}
-                className={`flex flex-col items-center justify-center gap-1 rounded-xl px-1 py-2.5 text-center text-[11px] leading-tight transition lg:flex-row lg:justify-start lg:gap-3 lg:px-3.5 lg:text-left lg:text-sm ${
-                  active
-                    ? 'bg-brand-700 font-semibold text-white shadow-sm'
-                    : 'text-stone-600 hover:bg-brand-50 hover:text-brand-800 dark:text-neutral-300 dark:hover:bg-neutral-800 dark:hover:text-white'
-                }`}
-              >
-                <NavIcon to={n.to} className="h-6 w-6 shrink-0 lg:h-5 lg:w-5" />
-                <span className="min-w-0">{n.label}</span>
-              </Link>
-            )
-          })}
+
+        <nav
+          className="flex-1 space-y-4 overflow-y-auto px-2 py-2 lg:px-3"
+          aria-label="မီနူး"
+        >
+          {groupedNav.map((group, groupIdx) => (
+            <div
+              key={group.id}
+              className={
+                groupIdx > 0
+                  ? 'border-t border-slate-200/70 pt-3 dark:border-sky-300/15 lg:border-t-0 lg:pt-0'
+                  : ''
+              }
+            >
+              <div className="mb-1.5 hidden px-3 text-[11px] font-semibold tracking-wide text-slate-500 dark:text-sky-300/65 lg:block">
+                {group.label}
+              </div>
+              <div className="space-y-1">
+                {group.items.map((n) => {
+                  const active = isNavActive(n.to, location.pathname)
+                  return (
+                    <Link
+                      key={n.to}
+                      to={n.to}
+                      title={n.displayLabel}
+                      aria-current={active ? 'page' : undefined}
+                      className={`flex min-h-[44px] flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-center text-[11px] leading-tight transition lg:flex-row lg:justify-start lg:gap-3 lg:px-3.5 lg:text-left lg:text-sm ${
+                        active
+                          ? 'brand-gradient font-semibold text-white shadow-sm shadow-brand-600/25'
+                          : 'text-slate-700 hover:bg-sky-50/90 hover:text-brand-700 dark:text-sky-100/85 dark:hover:bg-sky-900/40 dark:hover:text-white'
+                      }`}
+                    >
+                      <NavIcon to={n.to} className="h-5 w-5 shrink-0" />
+                      <span className="min-w-0 leading-snug lg:truncate">{n.displayLabel}</span>
+                    </Link>
+                  )
+                })}
+              </div>
+            </div>
+          ))}
         </nav>
+
+        {/* Dedicated sidebar sign-out footer (keeps header clean & prevents accidental taps). */}
+        <div className="border-t border-slate-200/80 p-2 dark:border-sky-300/15 lg:p-3">
+          <button
+            type="button"
+            onClick={signOut}
+            aria-label="အကောင့်မှ ထွက်ရန်"
+            title="အကောင့်မှ ထွက်ရန်"
+            className="flex min-h-[44px] w-full items-center justify-center gap-2.5 rounded-xl border border-slate-200/80 bg-white/70 px-2 py-2 text-sm font-semibold text-slate-700 transition hover:border-red-200 hover:bg-red-50/80 hover:text-red-700 active:scale-[0.98] dark:border-sky-300/15 dark:bg-slate-900/50 dark:text-sky-100 dark:hover:border-red-500/35 dark:hover:bg-red-950/45 dark:hover:text-red-300 lg:justify-start lg:px-3.5"
+          >
+            <LogOut className="h-5 w-5 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+            <span className="hidden lg:inline">အကောင့်မှ ထွက်ရန်</span>
+          </button>
+        </div>
       </aside>
 
       <div className="flex min-h-dvh flex-col md:pl-[76px] lg:pl-64">
-        {/* Top bar: identity + bell + sign-out on every size. */}
-        <header className="sticky top-0 z-20 border-b border-stone-200/90 bg-white/85 backdrop-blur dark:border-neutral-800 dark:bg-neutral-900/85 print:hidden">
+        {/* Clean sticky Liquid Glass header: identity + bell + theme toggle (no sign-out clutter). */}
+        <header className="glass-surface-strong sticky top-0 z-20 border-b print:hidden">
           <div className="mx-auto flex w-full max-w-2xl items-center justify-between gap-2 px-4 py-2.5 md:max-w-3xl lg:max-w-6xl lg:px-6">
-            <div className="min-w-0">
-              <div className="truncate font-bold leading-tight lg:hidden">{factoryName}</div>
-              <div className="truncate text-xs text-stone-500 dark:text-neutral-400">
-                {personName(profile)} · {ROLE_LABELS[profile.role]}
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="brand-gradient flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white shadow-sm shadow-sky-500/30 md:hidden">
+                <DropIcon className="h-5 w-5" />
+              </span>
+              <div className="min-w-0">
+                <div className="truncate font-bold leading-tight text-[#0c2338] dark:text-sky-50 lg:hidden">
+                  {factoryName}
+                </div>
+                <div className="truncate text-xs font-medium text-slate-600 dark:text-sky-200/80 lg:text-sm">
+                  {personName(profile)} · {ROLE_LABELS[profile.role]}
+                </div>
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-2">
               <NotificationBell />
               <ThemeToggle />
-              <SecondaryButton size="sm" onClick={signOut}>
-                ထွက်ရန်
-              </SecondaryButton>
             </div>
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-2xl flex-1 px-4 pb-[calc(8rem_+_env(safe-area-inset-bottom))] pt-4 md:max-w-3xl md:pb-10 lg:max-w-6xl lg:px-6 lg:pt-6">
+        <main className="mx-auto w-full max-w-2xl flex-1 px-4 pb-[calc(6.75rem_+_env(safe-area-inset-bottom))] pt-4 md:max-w-3xl md:pb-10 lg:max-w-6xl lg:px-6 lg:pt-6">
           <Routes>
             <Route path="/" element={<HomePage />} />
             <Route
@@ -452,13 +452,13 @@ export default function App() {
         <ScrollNav />
       </div>
 
-      {/* Phone bottom tab bar: primary destinations + More. */}
+      {/* Phone floating Liquid Glass pill dock: 4 concise role tabs + မီနူး. */}
       <nav
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-stone-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur dark:border-neutral-800 dark:bg-neutral-900/95 md:hidden print:hidden"
-        aria-label="Menu"
+        className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 md:hidden print:hidden"
+        aria-label="မီနူး"
       >
         <div
-          className="grid"
+          className="glass-surface-strong mx-auto grid max-w-md rounded-full border px-1.5 py-1 shadow-pill"
           style={{ gridTemplateColumns: `repeat(${tabs.length + 1}, minmax(0, 1fr))` }}
         >
           {tabs.map((t) => {
@@ -470,77 +470,109 @@ export default function App() {
                 aria-current={active ? 'page' : undefined}
                 className={tabItemCls(active)}
               >
-                <span
-                  className={`flex items-center justify-center rounded-full px-3 py-0.5 ${
-                    active ? 'bg-brand-100 dark:bg-brand-900/60' : ''
-                  }`}
-                >
-                  <NavIcon to={t.to} className="h-6 w-6" />
-                </span>
-                <span className="phone-nav-label">{t.label}</span>
+                <NavIcon to={t.to} className="h-5 w-5 shrink-0" />
+                <span className="phone-nav-label">{t.displayTabLabel}</span>
               </Link>
             )
           })}
           <button
             type="button"
-            onClick={() => setMoreOpen(true)}
-            aria-expanded={moreOpen}
-            className={tabItemCls(moreActive)}
+            onClick={() => setMenuOpen(true)}
+            aria-expanded={menuOpen}
+            className={tabItemCls(menuActive || menuOpen)}
           >
-            <span
-              className={`flex items-center justify-center rounded-full px-3 py-0.5 ${
-                moreActive ? 'bg-brand-100 dark:bg-brand-900/60' : ''
-              }`}
-            >
-              <MoreIcon className="h-6 w-6" />
-            </span>
-            <span className="phone-nav-label">နောက်ထပ်</span>
+            <MoreIcon className="h-5 w-5 shrink-0" />
+            <span className="phone-nav-label">မီနူး</span>
           </button>
         </div>
       </nav>
 
-      {/* Phone "More" sheet: the full nav list for the role. */}
-      {moreOpen && (
-        <div className="fixed inset-0 z-40 md:hidden print:hidden" role="dialog" aria-modal="true" aria-label="နောက်ထပ်">
+      {/* Phone "မီနူး" sheet: grouped 2-column Liquid Glass tiles + sign-out footer. */}
+      {menuOpen && (
+        <div
+          className="fixed inset-0 z-40 md:hidden print:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="မီနူး"
+        >
           <button
             type="button"
             aria-label="ပိတ်ရန်"
-            onClick={() => setMoreOpen(false)}
-            className="absolute inset-0 h-full w-full bg-black/40"
+            onClick={() => setMenuOpen(false)}
+            className="absolute inset-0 h-full w-full bg-slate-950/45 backdrop-blur-[2px]"
           />
-          <div className="absolute inset-x-0 bottom-0 rounded-t-3xl bg-white p-4 pb-[calc(1rem_+_env(safe-area-inset-bottom))] shadow-pop dark:bg-neutral-900">
-            <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-stone-300 dark:bg-neutral-700" />
-            <div className="mb-3 flex items-center justify-between">
-              <span className="font-bold">နောက်ထပ်</span>
+          <div className="glass-surface-strong absolute inset-x-0 bottom-0 flex max-h-[85dvh] flex-col rounded-t-3xl border-t p-4 pb-[calc(1rem_+_env(safe-area-inset-bottom))] shadow-pop">
+            <div className="mx-auto mb-3 h-1.5 w-11 shrink-0 rounded-full bg-slate-300/90 dark:bg-sky-300/25" />
+            <div className="mb-3 flex shrink-0 items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-base font-bold text-[#0c2338] dark:text-sky-50">မီနူး</div>
+                <div className="truncate text-xs text-slate-600 dark:text-sky-200/75">
+                  {personName(profile)} · {ROLE_LABELS[profile.role]}
+                </div>
+              </div>
               <button
                 type="button"
-                onClick={() => setMoreOpen(false)}
+                onClick={() => setMenuOpen(false)}
                 aria-label="ပိတ်ရန်"
-                className="flex h-10 w-10 items-center justify-center rounded-full bg-stone-100 text-lg leading-none dark:bg-neutral-800"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-slate-200/90 bg-white/80 text-slate-700 transition hover:bg-white active:scale-95 dark:border-sky-300/20 dark:bg-slate-900/70 dark:text-sky-100"
               >
-                ✕
+                <X className="h-5 w-5" strokeWidth={ICON_STROKE} aria-hidden="true" />
               </button>
             </div>
-            <div className="grid max-h-[55vh] grid-cols-4 gap-2 overflow-y-auto">
-              {nav.map((n) => {
-                const active = isNavActive(n.to, location.pathname)
-                return (
-                  <Link
-                    key={n.to}
-                    to={n.to}
-                    aria-current={active ? 'page' : undefined}
-                    onClick={() => setMoreOpen(false)}
-                    className={`flex flex-col items-center gap-1.5 rounded-2xl border px-0.5 py-2.5 text-center ${
-                      active
-                        ? 'border-brand-600 bg-brand-50 font-semibold text-brand-800 dark:border-brand-500 dark:bg-brand-950/50 dark:text-brand-200'
-                        : 'border-stone-200 text-stone-600 dark:border-neutral-800 dark:text-neutral-300'
-                    }`}
-                  >
-                    <NavIcon to={n.to} className="h-6 w-6" />
-                    <span className="phone-nav-label">{n.label}</span>
-                  </Link>
-                )
-              })}
+
+            <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain pb-2">
+              {groupedNav.map((group) => (
+                <section key={group.id}>
+                  <h2 className="mb-2 px-1 text-xs font-semibold tracking-wide text-slate-600 dark:text-sky-300/75">
+                    {group.label}
+                  </h2>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {group.items.map((n) => {
+                      const active = isNavActive(n.to, location.pathname)
+                      return (
+                        <Link
+                          key={n.to}
+                          to={n.to}
+                          aria-current={active ? 'page' : undefined}
+                          onClick={() => setMenuOpen(false)}
+                          className={`flex min-h-[56px] items-center gap-2.5 rounded-2xl border px-3 py-2.5 text-left transition active:scale-[0.98] ${
+                            active
+                              ? 'glass-brand border-brand-500/70 font-semibold text-brand-800 dark:border-sky-400/50 dark:text-sky-100'
+                              : 'border-slate-200/80 bg-white/75 text-[#0c2338] hover:bg-white dark:border-sky-300/15 dark:bg-slate-900/55 dark:text-sky-50 dark:hover:bg-slate-800/75'
+                          }`}
+                        >
+                          <span
+                            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                              active
+                                ? 'brand-gradient text-white shadow-sm shadow-sky-500/30'
+                                : n.badgeCls
+                            }`}
+                          >
+                            <NavIcon to={n.to} className="h-5 w-5" />
+                          </span>
+                          <span className="min-w-0 flex-1 text-xs font-medium leading-relaxed">
+                            {n.displayLabel}
+                          </span>
+                        </Link>
+                      )
+                    })}
+                  </div>
+                </section>
+              ))}
+            </div>
+
+            <div className="mt-3 shrink-0 border-t border-slate-200/80 pt-3 dark:border-sky-300/15">
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false)
+                  signOut()
+                }}
+                className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl border border-red-200/90 bg-red-50/85 px-4 py-2.5 text-sm font-semibold text-red-700 transition hover:bg-red-100/90 active:scale-[0.98] dark:border-red-500/35 dark:bg-red-950/50 dark:text-red-300 dark:hover:bg-red-950/70"
+              >
+                <LogOut className="h-5 w-5 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+                <span>အကောင့်မှ ထွက်ရန်</span>
+              </button>
             </div>
           </div>
         </div>

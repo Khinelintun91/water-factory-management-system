@@ -1857,4 +1857,20 @@ export const EN: Record<string, string> = {
   "ဝန်ထမ်းစွမ်းဆောင်ရည်": "Employee performance",
   "ကြွေးသက်တမ်း": "Debt aging",
   "အကြောင်းအရင်း": "Reason",
+
+  // UI/UX Redesign Phase 1 — Liquid Glass + Grouped Navigation + Pill Dock
+  "ငွေစာရင်းနှင့် အစီရင်ခံစာ": "Finance & Reports",
+  "ဗူးနှင့် ကိုယ်စားလှယ်": "Bottles & Agents",
+  "အကောင့်မှ ထွက်ရန်": "Sign out of account",
+  "မီနူး": "Menu",
+  "ပို့ဆောင်": "Deliveries",
+  "ငွေပေး": "Pay",
+  "ကျွန်ုပ်": "My",
+  "ငွေလွှဲ": "Handover",
+  "စရိတ်": "Expenses",
+  "စောင့်ကြည့်": "Monitor",
+  "အငြင်းပွား": "Disputes",
+  "စစ်ဆေးမှု": "Quality",
+  "အကောင့်": "Account",
+  "ပိတ်ထားသော လ": "Locked months",
 };
