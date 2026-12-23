@@ -279,4 +279,38 @@ describe('friendlyError', () => {
     expect(friendlyError(null)).toBe(GENERIC_ERROR)
     expect(friendlyError(undefined)).toBe(GENERIC_ERROR)
   })
+
+  it('translates Fix Pack I Expenses error codes (migration 0067)', () => {
+    expect(friendlyError({ message: 'invalid_title: အကြောင်းအရာ ထည့်ပါ' })).toBe(
+      'အကြောင်းအရာ ထည့်ပါ',
+    )
+    expect(friendlyError({ message: 'category_required: အမျိုးအစား ရွေးပါ' })).toBe(
+      'အမျိုးအစား ရွေးပါ',
+    )
+    expect(friendlyError({ message: 'invalid_category: အမျိုးအစား မတွေ့ပါ' })).toBe(
+      'အမျိုးအစား မတွေ့ပါ',
+    )
+    expect(
+      friendlyError({
+        message: 'auto_category_reserved: စာရင်းပိတ် ဈေးကွာ အမျိုးအစားကို ကိုယ်တိုင် ရွေးချယ်၍ မရပါ',
+      }),
+    ).toBe('စာရင်းပိတ် ဈေးကွာ အမျိုးအစားကို ကိုယ်တိုင် ရွေးချယ်၍ မရပါ')
+    expect(
+      friendlyError({
+        message: 'reserved_category_immutable: စာရင်းပိတ် ဈေးကွာ အမျိုးအစား အမည်ကို ပြောင်းလဲ၍ မရပါ',
+      }),
+    ).toBe('စာရင်းပိတ် ဈေးကွာ အမျိုးအစား အမည်ကို ပြောင်းလဲ၍ မရပါ')
+    expect(
+      friendlyError({
+        message: 'new row for relation "expenses" violates check constraint "expenses_title_nonblank"',
+      }),
+    ).toBe('အကြောင်းအရာ ထည့်ပါ')
+    expect(
+      friendlyError({
+        message:
+          'new row for relation "expense_categories" violates check constraint "expense_categories_name_nonblank"',
+      }),
+    ).toBe('အမျိုးအစား အမည် ထည့်ပါ')
+    expect(friendlyError({ message: 'expense_not_found' })).toBe(NOT_FOUND)
+  })
 })
