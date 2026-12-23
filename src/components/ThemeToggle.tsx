@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react'
 import { applyTheme, getStoredTheme, nextToggleChoice } from '../lib/theme'
 import { MoonIcon, SunIcon } from './icons'
 
-// Header light/dark toggle (owner-approved 2026-11-23). Sits between the
-// notification bell and the sign-out button in the shared App header, so
-// it shows on every signed-in page for every role.
+// Header light/dark toggle (owner-approved 2026-11-23). Sits next to the
+// notification bell in the shared App header, so it shows on every
+// signed-in page for every role.
 //
 // The icon pictures what a tap switches TO: moon while light is showing
 // (tap → dark), sun while dark is showing (tap → light). The component
@@ -45,12 +45,12 @@ export default function ThemeToggle() {
       aria-label="အလင်း/အမှောင် ပြောင်းရန်"
       title="အလင်း/အမှောင် ပြောင်းရန်"
       onClick={toggle}
-      className="relative rounded-full border p-2 leading-none active:scale-95"
+      className="relative flex h-11 w-11 items-center justify-center rounded-full border border-slate-200/90 bg-white/80 text-[#0c2338] shadow-sm transition hover:bg-white active:scale-95 dark:border-sky-300/20 dark:bg-slate-900/70 dark:text-sky-100 dark:hover:bg-slate-800/80"
     >
       {dark ? (
-        <SunIcon className="h-5 w-5" />
+        <SunIcon className="h-5 w-5 text-amber-300" />
       ) : (
-        <MoonIcon className="h-5 w-5" />
+        <MoonIcon className="h-5 w-5 text-brand-700" />
       )}
     </button>
   )

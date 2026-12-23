@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react'
+import { LogOut } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../lib/supabase'
 import { friendlyError } from '../lib/friendlyError'
 import { formatMoneyInput, parseMoneyDigits } from '../lib/moneyInput'
 import { applyStoredTheme, applyTheme, getStoredTheme, type ThemeChoice } from '../lib/theme'
 import { setLang as setAppLang } from '../lib/i18n'
+import { personName, ROLE_LABELS } from '../lib/types'
+import { ICON_STROKE } from '../components/icons'
 import {
   Card,
   CardTitle,
@@ -75,7 +78,7 @@ function ToggleRow({
 }
 
 export default function SettingsPage() {
-  const { profile, isPrimaryOwner } = useAuth()
+  const { profile, isPrimaryOwner, signOut } = useAuth()
   const isOwner = isPrimaryOwner
 
   // ---- Factory settings (owner) ----
@@ -394,15 +397,15 @@ export default function SettingsPage() {
               onClick={() => chooseTheme(o.value)}
               className={`min-h-[44px] flex-1 rounded-xl px-3 py-2 text-sm transition active:scale-[0.98] ${
                 theme === o.value
-                  ? 'bg-brand-700 font-semibold text-white shadow-sm'
-                  : 'bg-stone-100 dark:bg-neutral-800'
+                  ? 'brand-gradient font-semibold text-white shadow-sm shadow-brand-600/25'
+                  : 'border border-slate-200/80 bg-white/70 text-slate-700 hover:bg-white dark:border-sky-300/15 dark:bg-slate-900/55 dark:text-sky-100'
               }`}
             >
               {o.label}
             </button>
           ))}
         </div>
-        <p className="text-xs text-stone-500 dark:text-neutral-400">ဒီစက်မှာသာ သက်ရောက်ပါတယ်</p>
+        <p className="text-xs text-slate-500 dark:text-sky-200/70">ဒီစက်မှာသာ သက်ရောက်ပါတယ်</p>
       </Card>
 
       <Card className="space-y-3">
@@ -418,8 +421,8 @@ export default function SettingsPage() {
               onClick={() => chooseLang(o.value)}
               className={`min-h-[44px] flex-1 rounded-xl px-3 py-2 text-sm transition active:scale-[0.98] ${
                 lang === o.value
-                  ? 'bg-brand-700 font-semibold text-white shadow-sm'
-                  : 'bg-stone-100 dark:bg-neutral-800'
+                  ? 'brand-gradient font-semibold text-white shadow-sm shadow-brand-600/25'
+                  : 'border border-slate-200/80 bg-white/70 text-slate-700 hover:bg-white dark:border-sky-300/15 dark:bg-slate-900/55 dark:text-sky-100'
               }`}
             >
               {o.label}
@@ -427,11 +430,28 @@ export default function SettingsPage() {
           ))}
         </div>
         {lang === 'en' && (
-          <p className="text-sm text-stone-600 dark:text-neutral-300">
+          <p className="text-sm text-slate-600 dark:text-sky-200/80">
             English mode is on — interface labels are shown in English. Names
             and notes you entered stay as written.
           </p>
         )}
+      </Card>
+
+      <Card className="space-y-3">
+        <CardTitle>အကောင့်</CardTitle>
+        {profile && (
+          <p className="text-sm text-slate-600 dark:text-sky-200/80">
+            {personName(profile)} · {ROLE_LABELS[profile.role]}
+          </p>
+        )}
+        <button
+          type="button"
+          onClick={signOut}
+          className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-red-200/90 bg-red-50/85 px-4 py-2.5 text-sm font-semibold text-red-700 transition hover:bg-red-100/90 active:scale-[0.98] dark:border-red-500/35 dark:bg-red-950/50 dark:text-red-300 dark:hover:bg-red-950/70 sm:w-auto"
+        >
+          <LogOut className="h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+          <span>အကောင့်မှ ထွက်ရန်</span>
+        </button>
       </Card>
     </div>
   )

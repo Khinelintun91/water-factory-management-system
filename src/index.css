@@ -5,24 +5,30 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* ---------------------------------------------------------------------------
-   Phase D design tokens.
-   Brand = deep teal (anchored on #0F766E), accent = warm amber (money /
-   attention states), surfaces = warm neutrals (stone family + paper).
-   Tailwind v4 turns these into utilities: bg-brand-700, text-accent-600,
-   shadow-card, bg-paper, ...
+   iOS 27 Liquid Glass (Aqua) design tokens — Phase 1.
+   Brand = luminous sky-cyan (anchored on #0284C7 → #06B6D4), accent = warm
+   amber (money / attention states), surfaces = frosted translucent glass
+   over cool airy sky-mint aurora (light) or deep ocean-obsidian (dark).
+   High-contrast ink (#0C2338 light / #F0F9FF dark) keeps 360px phone screens
+   legible in bright outdoor sunlight.
 --------------------------------------------------------------------------- */
 @theme {
-  --color-brand-50: #effaf8;
-  --color-brand-100: #d7f2ee;
-  --color-brand-200: #b2e4de;
-  --color-brand-300: #81cfc7;
-  --color-brand-400: #4db3aa;
-  --color-brand-500: #2f968e;
-  --color-brand-600: #217a74;
-  --color-brand-700: #0f766e;
-  --color-brand-800: #115954;
-  --color-brand-900: #0f4a46;
-  --color-brand-950: #042f2c;
+  --color-brand-50: #f0f9ff;
+  --color-brand-100: #e0f2fe;
+  --color-brand-200: #bae6fd;
+  --color-brand-300: #7dd3fc;
+  --color-brand-400: #38bdf8;
+  --color-brand-500: #0ea5e9;
+  --color-brand-600: #0284c7;
+  --color-brand-700: #0369a1;
+  --color-brand-800: #075985;
+  --color-brand-900: #0c4a6e;
+  --color-brand-950: #082f49;
+
+  --color-aqua-400: #22d3ee;
+  --color-aqua-500: #06b6d4;
+  --color-aqua-600: #0891b2;
+  --color-mint-400: #2dd4bf;
 
   --color-accent-50: #fffbeb;
   --color-accent-100: #fef3c7;
@@ -34,26 +40,69 @@
   --color-accent-700: #b45309;
   --color-accent-800: #92400e;
 
-  /* Warm app background (light mode). Dark mode uses neutral-950. */
-  --color-paper: #faf8f5;
+  /* Cool airy app background (light mode) + high-contrast ink. */
+  --color-paper: #eef6ff;
+  --color-ink: #0c2338;
 
-  --shadow-card: 0 1px 2px rgb(41 37 36 / 0.05), 0 8px 24px -12px rgb(41 37 36 / 0.14);
-  --shadow-pop: 0 12px 32px -8px rgb(41 37 36 / 0.28);
+  --shadow-card:
+    0 1px 2px rgb(12 35 56 / 0.05),
+    0 10px 28px -14px rgb(2 132 199 / 0.22);
+  --shadow-pop:
+    0 4px 14px -2px rgb(12 35 56 / 0.14),
+    0 18px 40px -12px rgb(2 132 199 / 0.28);
+  --shadow-pill:
+    0 8px 30px -8px rgb(12 35 56 / 0.22),
+    0 2px 8px -2px rgb(2 132 199 / 0.16);
 }
 
 :root {
   color-scheme: light;
+  --glass-bg: rgba(255, 255, 255, 0.80);
+  --glass-bg-strong: rgba(255, 255, 255, 0.86);
+  --glass-border: rgba(255, 255, 255, 0.88);
+  --glass-edge-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 1px 2px rgba(12, 35, 56, 0.05), 0 10px 28px -14px rgba(2, 132, 199, 0.20);
+  --glass-amber-bg: rgba(255, 251, 235, 0.86);
+  --glass-amber-border: rgba(251, 191, 36, 0.55);
+  --glass-brand-bg: rgba(240, 249, 255, 0.86);
+  --glass-brand-border: rgba(56, 189, 248, 0.45);
 }
 
 .dark {
   color-scheme: dark;
+  --glass-bg: rgba(18, 38, 60, 0.70);
+  --glass-bg-strong: rgba(12, 28, 46, 0.84);
+  --glass-border: rgba(125, 211, 252, 0.20);
+  --glass-edge-shadow: inset 0 1px 0 rgba(186, 230, 253, 0.16), 0 2px 6px rgba(2, 8, 18, 0.40), 0 14px 32px -14px rgba(0, 0, 0, 0.60);
+  --glass-amber-bg: rgba(69, 32, 8, 0.55);
+  --glass-amber-border: rgba(251, 191, 36, 0.32);
+  --glass-brand-bg: rgba(12, 54, 84, 0.68);
+  --glass-brand-border: rgba(56, 189, 248, 0.34);
 }
 
 @layer base {
   body {
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Myanmar", sans-serif;
-    @apply bg-paper text-stone-900 antialiased dark:bg-neutral-950 dark:text-neutral-100;
+    color: #0c2338;
+    background-color: #f8fafc;
+    background-image:
+      radial-gradient(64rem 42rem at -10% -8%, rgba(14, 165, 233, 0.16), transparent 62%),
+      radial-gradient(52rem 38rem at 108% -4%, rgba(6, 182, 212, 0.14), transparent 58%),
+      radial-gradient(48rem 36rem at 18% 108%, rgba(167, 243, 208, 0.22), transparent 60%),
+      linear-gradient(180deg, #eef6ff 0%, #f8fafc 46%, #f1f8fe 100%);
+    background-attachment: fixed;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     -webkit-tap-highlight-color: transparent;
+  }
+
+  .dark body {
+    color: #f0f9ff;
+    background-color: #061322;
+    background-image:
+      radial-gradient(58rem 40rem at -8% -10%, rgba(56, 189, 248, 0.18), transparent 60%),
+      radial-gradient(48rem 36rem at 108% 0%, rgba(45, 212, 191, 0.13), transparent 58%),
+      radial-gradient(44rem 34rem at 50% 112%, rgba(2, 132, 199, 0.14), transparent 62%),
+      linear-gradient(180deg, #061322 0%, #091829 52%, #061322 100%);
   }
 
   /* Visible keyboard focus everywhere (mouse/touch focus stays clean). */
@@ -63,15 +112,100 @@
   }
 }
 
+/* ---------------------------------------------------------------------------
+   Liquid Glass surface utilities
+--------------------------------------------------------------------------- */
+.glass-surface {
+  background-color: var(--glass-bg);
+  border-color: var(--glass-border);
+  box-shadow: var(--glass-edge-shadow);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
+}
+
+.glass-surface-strong {
+  background-color: var(--glass-bg-strong);
+  border-color: var(--glass-border);
+  box-shadow: var(--glass-edge-shadow);
+  -webkit-backdrop-filter: blur(22px) saturate(170%);
+  backdrop-filter: blur(22px) saturate(170%);
+}
+
+.glass-amber {
+  background-color: var(--glass-amber-bg);
+  border-color: var(--glass-amber-border);
+  box-shadow: var(--glass-edge-shadow);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
+}
+
+.glass-brand {
+  background-color: var(--glass-brand-bg);
+  border-color: var(--glass-brand-border);
+  box-shadow: var(--glass-edge-shadow);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
+}
+
+.brand-gradient {
+  background-image: linear-gradient(135deg, #0284c7 0%, #06b6d4 100%);
+}
+
+/* Opaque high-contrast fallback when backdrop-filter is unsupported
+   (e.g. older Android WebViews / low-end devices). */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass-surface,
+  .glass-surface-strong {
+    background-color: #ffffff;
+    border-color: #cbd5e1;
+  }
+  .glass-amber {
+    background-color: #fffbeb;
+    border-color: #fcd34d;
+  }
+  .glass-brand {
+    background-color: #f0f9ff;
+    border-color: #7dd3fc;
+  }
+
+  .dark .glass-surface,
+  .dark .glass-surface-strong {
+    background-color: #0f2338;
+    border-color: #1e3a5f;
+  }
+  .dark .glass-amber {
+    background-color: #361d08;
+    border-color: #92400e;
+  }
+  .dark .glass-brand {
+    background-color: #0b2d47;
+    border-color: #0369a1;
+  }
+}
+
+/* Clean print output without glass shadows or aurora ink waste. */
+@media print {
+  body,
+  .dark body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+  .glass-surface,
+  .glass-surface-strong,
+  .glass-amber,
+  .glass-brand {
+    background: #ffffff !important;
+    box-shadow: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+}
+
 /* Phone notification menu.
-   The bell sits left of the sign-out button, so a panel with
-   `right: 0` and width min(20rem, 100vw - 1.5rem) crosses the left
-   edge of a 320–440px screen (the max-width is viewport-sized, but the
-   anchor is not the viewport). Below sm the bell wrapper is static, so
-   the absolute panel is positioned against the sticky header. These
-   rules pin it to the header's 1rem padding (and the notch, when there
-   is one) and cap the list so it scrolls inside the viewport, above
-   the bottom tabs. sm and up keep the Tailwind classes unchanged. */
+   Below sm the bell wrapper is static, so the absolute panel is positioned
+   against the sticky header. These rules pin it to the header's 1rem padding
+   (and the notch, when there is one) and cap the list so it scrolls inside
+   the viewport, above the floating bottom pill dock. */
 @media (max-width: 639px) {
   .notif-panel {
     left: max(1rem, env(safe-area-inset-left));
@@ -81,24 +215,22 @@
   }
 
   .notif-scroll {
-    max-height: min(24rem, calc(100dvh - 12.5rem - env(safe-area-inset-bottom)));
+    max-height: min(24rem, calc(100dvh - 13rem - env(safe-area-inset-bottom)));
   }
 }
 
-/* Phone bottom tabs and the More sheet.
-   Noto Sans Myanmar's ascender+descender is about 2.18em, so a 1.25
-   line-height with line-clamp (overflow: hidden) cuts off stacked marks
-   and, on a 5-column bar, the ends of long labels. 10px lets a 360px
-   bar show every label in at most two lines. 2.2 keeps the marks inside
-   the line box. The safe-area inset stays on the nav's own padding.
-   Desktop sidebar classes are unchanged. */
+/* Phone floating pill dock tab labels.
+   Noto Sans Myanmar's ascender+descender needs generous line-height so
+   stacked marks never clip. With concise 1-word labels on a 5-item pill
+   dock, 11px stays sharp in sunlight while overflow: visible keeps every
+   Myanmar diacritic intact. */
 .phone-nav-label {
   display: block;
   width: 100%;
   max-width: 100%;
   padding-inline: 1px;
-  font-size: 10px;
-  line-height: 2.2;
+  font-size: 11px;
+  line-height: 1.85;
   overflow: visible;
   overflow-wrap: anywhere;
   word-break: normal;

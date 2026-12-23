@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
+import { ChevronDown, ChevronUp } from 'lucide-react'
 
 // Floating jump-to-top / jump-to-bottom buttons for long pages. Mounted once
 // in the app shell, so every authenticated page gets them. Each button only
@@ -41,10 +42,10 @@ export default function ScrollNav() {
   if (!showUp && !showDown) return null
 
   const btnCls =
-    'flex h-11 w-11 items-center justify-center rounded-full border border-white/25 bg-brand-700/90 text-white shadow-lg backdrop-blur transition hover:bg-brand-700 active:scale-95 dark:bg-neutral-800/90 dark:hover:bg-neutral-800'
+    'glass-surface-strong flex h-11 w-11 items-center justify-center rounded-full border text-brand-700 shadow-pop transition hover:scale-105 active:scale-95 dark:text-sky-300'
 
   return (
-    <div className="fixed bottom-[calc(7.5rem_+_env(safe-area-inset-bottom))] right-3 z-30 flex flex-col gap-2 print:hidden md:bottom-6 md:right-6">
+    <div className="fixed bottom-[calc(6.25rem_+_env(safe-area-inset-bottom))] right-3 z-30 flex flex-col gap-2 print:hidden md:bottom-6 md:right-6">
       {showUp && (
         <button
           type="button"
@@ -53,9 +54,7 @@ export default function ScrollNav() {
           title="အပေါ်ဆုံးသို့"
           onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
         >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5" aria-hidden="true">
-            <path d="m5 14 7-7 7 7" />
-          </svg>
+          <ChevronUp className="h-5 w-5" strokeWidth={2.1} aria-hidden="true" />
         </button>
       )}
       {showDown && (
@@ -68,9 +67,7 @@ export default function ScrollNav() {
             window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' })
           }
         >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5" aria-hidden="true">
-            <path d="m19 10-7 7-7-7" />
-          </svg>
+          <ChevronDown className="h-5 w-5" strokeWidth={2.1} aria-hidden="true" />
         </button>
       )}
     </div>

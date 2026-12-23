@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
+import { AlertTriangle, ChevronDown, Lock } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../lib/supabase'
 import { friendlyError } from '../lib/friendlyError'
 import { todayYangon } from '../lib/types'
 import { evaluateMonthLockWarning } from '../lib/pack2Guards'
+import { ICON_STROKE } from './icons'
 import {
   Card,
   CardTitle,
@@ -141,7 +143,10 @@ export default function MonthLockCard({
         return (
           <li key={m} className="space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <span>🔒 {ym}</span>
+              <span className="inline-flex items-center gap-1.5 font-medium tabular-nums">
+                <Lock className="h-4 w-4 shrink-0 text-brand-600 dark:text-sky-400" strokeWidth={ICON_STROKE} aria-hidden="true" />
+                <span>{ym}</span>
+              </span>
               {isPrimaryOwner && !unlocking && (
                 <SecondaryButton
                   size="sm"
@@ -222,8 +227,9 @@ export default function MonthLockCard({
         <div className="mt-3 space-y-2 rounded-xl border border-brand-600 p-3 dark:border-brand-800">
           <p className="text-sm font-semibold">{month} လကို ပိတ်မှာ သေချာပါသလား?</p>
           {lockEval.isCurrentMonth && (
-            <p className="rounded-lg border border-red-300 bg-red-50 px-2.5 py-2 text-xs font-semibold text-red-700 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300">
-              ⚠️ လက်ရှိလ ({month}) ကို ပိတ်လိုက်ရင် ယနေ့ မှတ်တမ်းအသစ်များ ထည့်သွင်း၍ မရတော့ပါ။
+            <p className="flex items-start gap-2 rounded-lg border border-red-300 bg-red-50 px-2.5 py-2 text-xs font-semibold text-red-700 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+              <span>လက်ရှိလ ({month}) ကို ပိတ်လိုက်ရင် ယနေ့ မှတ်တမ်းအသစ်များ ထည့်သွင်း၍ မရတော့ပါ။</span>
             </p>
           )}
           <div className="flex gap-2">
@@ -269,21 +275,17 @@ export default function MonthLockCard({
               type="button"
               onClick={() => setShowLocks((v) => !v)}
               aria-expanded={showLocks}
-              className="mt-3 flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl bg-stone-50 px-3 py-2 text-left text-sm font-medium transition active:scale-[0.99] dark:bg-neutral-800/70"
+              className="mt-3 flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-white/70 px-3 py-2 text-left text-sm font-medium transition hover:bg-white/90 active:scale-[0.99] dark:border-sky-300/15 dark:bg-slate-900/55 dark:hover:bg-slate-800/70"
             >
-              <span>🔒 ပိတ်ထားသော လ: {locks.length} လ</span>
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
+              <span className="inline-flex items-center gap-2">
+                <Lock className="h-4 w-4 shrink-0 text-brand-600 dark:text-sky-400" strokeWidth={ICON_STROKE} aria-hidden="true" />
+                <span>ပိတ်ထားသော လ: {locks.length} လ</span>
+              </span>
+              <ChevronDown
                 className={`h-5 w-5 shrink-0 opacity-70 transition-transform ${showLocks ? 'rotate-180' : ''}`}
+                strokeWidth={ICON_STROKE}
                 aria-hidden="true"
-              >
-                <path d="m6 9 6 6 6-6" />
-              </svg>
+              />
             </button>
             <div
               aria-hidden={!showLocks}

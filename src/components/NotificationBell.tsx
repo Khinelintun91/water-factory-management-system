@@ -1,7 +1,22 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react'
 import { useNavigate } from 'react-router-dom'
+import {
+  AlertTriangle,
+  Banknote,
+  Bell,
+  CheckCircle2,
+  FilePenLine,
+  LockOpen,
+  Newspaper,
+  Pencil,
+  ReceiptText,
+  SearchCheck,
+  Trash2,
+  Truck,
+} from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../context/AuthContext'
+import { ICON_STROKE, type IconProps } from './icons'
 
 // In-app notification bell. Rows are created by DB triggers (migration
 // 0011); the client only reads them and marks them read (RLS: own rows
@@ -23,24 +38,78 @@ interface NotificationRow {
   created_at: string
 }
 
-const KIND_STYLE: Record<string, { icon: string; chip: string }> = {
-  delivery: { icon: '🚚', chip: 'bg-teal-100 dark:bg-teal-900/50' },
-  collection: { icon: '💰', chip: 'bg-green-100 dark:bg-green-900/50' },
-  receipt: { icon: '🧾', chip: 'bg-neutral-100 dark:bg-neutral-800' },
-  entry_edit: { icon: '✏️', chip: 'bg-amber-100 dark:bg-amber-900/50' },
-  entry_delete: { icon: '🗑️', chip: 'bg-red-100 dark:bg-red-900/50' },
-  payment_edit: { icon: '✏️', chip: 'bg-amber-100 dark:bg-amber-900/50' },
-  payment_delete: { icon: '🗑️', chip: 'bg-red-100 dark:bg-red-900/50' },
-  expense_edit: { icon: '✏️', chip: 'bg-amber-100 dark:bg-amber-900/50' },
-  expense_delete: { icon: '🗑️', chip: 'bg-red-100 dark:bg-red-900/50' },
-  dispute: { icon: '⚠️', chip: 'bg-red-100 dark:bg-red-900/50' },
-  dispute_reply: { icon: '✅', chip: 'bg-green-100 dark:bg-green-900/50' },
-  month_unlock: { icon: '🔓', chip: 'bg-red-100 dark:bg-red-900/50' },
-  write_off: { icon: '📝', chip: 'bg-red-100 dark:bg-red-900/50' },
-  data_quality: { icon: '🔍', chip: 'bg-amber-100 dark:bg-amber-900/50' },
-  digest: { icon: '📰', chip: 'bg-sky-100 dark:bg-sky-900/50' },
+interface KindStyle {
+  Icon: ComponentType<IconProps>
+  chip: string
 }
-const FALLBACK_STYLE = { icon: '🔔', chip: 'bg-neutral-100 dark:bg-neutral-800' }
+
+export const NOTIFICATION_KIND_STYLE: Record<string, KindStyle> = {
+  delivery: {
+    Icon: Truck,
+    chip: 'bg-sky-100/90 text-sky-700 dark:bg-sky-900/55 dark:text-sky-300',
+  },
+  collection: {
+    Icon: Banknote,
+    chip: 'bg-emerald-100/90 text-emerald-700 dark:bg-emerald-900/55 dark:text-emerald-300',
+  },
+  receipt: {
+    Icon: ReceiptText,
+    chip: 'bg-slate-100/90 text-slate-700 dark:bg-slate-800/80 dark:text-slate-200',
+  },
+  entry_edit: {
+    Icon: Pencil,
+    chip: 'bg-amber-100/90 text-amber-700 dark:bg-amber-900/55 dark:text-amber-300',
+  },
+  entry_delete: {
+    Icon: Trash2,
+    chip: 'bg-red-100/90 text-red-700 dark:bg-red-900/55 dark:text-red-300',
+  },
+  payment_edit: {
+    Icon: Pencil,
+    chip: 'bg-amber-100/90 text-amber-700 dark:bg-amber-900/55 dark:text-amber-300',
+  },
+  payment_delete: {
+    Icon: Trash2,
+    chip: 'bg-red-100/90 text-red-700 dark:bg-red-900/55 dark:text-red-300',
+  },
+  expense_edit: {
+    Icon: Pencil,
+    chip: 'bg-amber-100/90 text-amber-700 dark:bg-amber-900/55 dark:text-amber-300',
+  },
+  expense_delete: {
+    Icon: Trash2,
+    chip: 'bg-red-100/90 text-red-700 dark:bg-red-900/55 dark:text-red-300',
+  },
+  dispute: {
+    Icon: AlertTriangle,
+    chip: 'bg-red-100/90 text-red-700 dark:bg-red-900/55 dark:text-red-300',
+  },
+  dispute_reply: {
+    Icon: CheckCircle2,
+    chip: 'bg-emerald-100/90 text-emerald-700 dark:bg-emerald-900/55 dark:text-emerald-300',
+  },
+  month_unlock: {
+    Icon: LockOpen,
+    chip: 'bg-red-100/90 text-red-700 dark:bg-red-900/55 dark:text-red-300',
+  },
+  write_off: {
+    Icon: FilePenLine,
+    chip: 'bg-red-100/90 text-red-700 dark:bg-red-900/55 dark:text-red-300',
+  },
+  data_quality: {
+    Icon: SearchCheck,
+    chip: 'bg-amber-100/90 text-amber-700 dark:bg-amber-900/55 dark:text-amber-300',
+  },
+  digest: {
+    Icon: Newspaper,
+    chip: 'bg-cyan-100/90 text-cyan-700 dark:bg-cyan-900/55 dark:text-cyan-300',
+  },
+}
+
+const FALLBACK_STYLE: KindStyle = {
+  Icon: Bell,
+  chip: 'bg-slate-100/90 text-slate-600 dark:bg-slate-800/80 dark:text-slate-300',
+}
 
 function yangonYmd(d: Date): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Yangon' }).format(d)
@@ -168,7 +237,7 @@ export default function NotificationBell() {
       document.removeEventListener('mousedown', onDown)
       document.removeEventListener('keydown', onKey)
     }
-  }, [open ])
+  }, [open])
 
   async function openItem(n: NotificationRow) {
     if (!n.read_at) {
@@ -199,41 +268,32 @@ export default function NotificationBell() {
       <button
         type="button"
         aria-label="အသိပေးချက်များ"
+        title="အသိပေးချက်များ"
         onClick={() => {
           setOpen((o) => !o)
           load()
         }}
-        className="relative rounded-full border p-2 leading-none active:scale-95"
+        className="relative flex h-11 w-11 items-center justify-center rounded-full border border-slate-200/90 bg-white/80 text-[#0c2338] shadow-sm transition hover:bg-white active:scale-95 dark:border-sky-300/20 dark:bg-slate-900/70 dark:text-sky-100 dark:hover:bg-slate-800/80"
       >
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          className="h-5 w-5"
-          aria-hidden="true"
-        >
-          <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
-          <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
-        </svg>
+        <Bell className="h-5 w-5" strokeWidth={ICON_STROKE} aria-hidden="true" />
         {unread > 0 && (
-          <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold tabular-nums text-white">
+          <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold tabular-nums text-white shadow-sm">
             {unread > 99 ? '99+' : unread}
           </span>
         )}
       </button>
 
       {open && (
-        <div className="notif-panel absolute right-0 top-full z-30 mt-2 w-80 max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-2xl border bg-white shadow-xl dark:bg-neutral-900">
-          <div className="flex items-center justify-between gap-2 border-b px-3 py-2">
-            <span className="min-w-0 break-words text-sm font-semibold leading-5">အသိပေးချက်များ</span>
+        <div className="notif-panel glass-surface-strong absolute right-0 top-full z-30 mt-2 w-80 max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-2xl border shadow-pop">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-200/80 px-3.5 py-2.5 dark:border-sky-300/15">
+            <span className="min-w-0 break-words text-sm font-semibold leading-5 text-[#0c2338] dark:text-sky-50">
+              အသိပေးချက်များ
+            </span>
             {unread > 0 && (
               <button
                 type="button"
                 onClick={markAllRead}
-                className="shrink-0 rounded-lg px-2 py-1 text-xs text-teal-700 dark:text-teal-400"
+                className="min-h-[36px] shrink-0 rounded-lg px-2.5 py-1 text-xs font-semibold text-brand-700 transition hover:bg-brand-50 dark:text-sky-300 dark:hover:bg-sky-900/50"
               >
                 အားလုံး ဖတ်ပြီး
               </button>
@@ -241,52 +301,55 @@ export default function NotificationBell() {
           </div>
           <div className="notif-scroll max-h-96 overflow-y-auto overscroll-contain">
             {rows.length === 0 && (
-              <p className="py-8 text-center text-sm opacity-60">
+              <p className="py-8 text-center text-sm text-slate-500 dark:text-sky-200/70">
                 အသိပေးချက် မရှိသေးပါ
               </p>
             )}
             {rows.map((n) => {
-              const style = KIND_STYLE[n.kind] ?? FALLBACK_STYLE
+              const style = NOTIFICATION_KIND_STYLE[n.kind] ?? FALLBACK_STYLE
+              const KindIcon = style.Icon
               const isUnread = !n.read_at
               return (
                 <button
                   key={n.id}
                   type="button"
                   onClick={() => openItem(n)}
-                  className={`block w-full border-b px-3 py-2.5 text-left last:border-b-0 hover:bg-neutral-50 dark:hover:bg-neutral-800 ${
-                    isUnread ? 'bg-teal-50/60 dark:bg-neutral-800/60' : ''
+                  className={`block w-full border-b border-slate-200/70 px-3.5 py-2.5 text-left transition last:border-b-0 hover:bg-sky-50/70 dark:border-sky-300/10 dark:hover:bg-sky-900/35 ${
+                    isUnread ? 'bg-sky-50/75 dark:bg-sky-950/50' : ''
                   }`}
                 >
                   <span className="flex items-start gap-2.5">
                     <span
-                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-base ${style.chip}`}
+                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${style.chip}`}
                     >
-                      {style.icon}
+                      <KindIcon className="h-4 w-4" strokeWidth={ICON_STROKE} aria-hidden="true" />
                     </span>
                     <span className="min-w-0 flex-1">
                       <span
                         className={`block break-words text-sm leading-5 ${
-                          isUnread ? 'font-semibold' : 'opacity-75'
+                          isUnread
+                            ? 'font-semibold text-[#0c2338] dark:text-sky-50'
+                            : 'text-slate-700 dark:text-sky-100/80'
                         }`}
                       >
                         {n.title}
                         {n.priority === 'high' && (
-                          <span className="ml-1.5 rounded bg-red-100 px-1 text-[10px] font-bold text-red-700 dark:bg-red-900/60 dark:text-red-300">
+                          <span className="ml-1.5 rounded-md bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-700 dark:bg-red-900/60 dark:text-red-300">
                             အရေးကြီး
                           </span>
                         )}
                       </span>
                       {n.body && (
-                        <span className="mt-0.5 block break-words text-xs leading-5 opacity-70">
+                        <span className="mt-0.5 block break-words text-xs leading-5 text-slate-600 dark:text-sky-200/70">
                           {n.body}
                         </span>
                       )}
-                      <span className="mt-0.5 block text-[11px] opacity-50">
+                      <span className="mt-0.5 block text-[11px] text-slate-500 dark:text-sky-300/60">
                         {formatWhen(n.created_at)}
                       </span>
                     </span>
                     {isUnread && (
-                      <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-red-600" />
+                      <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-brand-600 dark:bg-sky-400" />
                     )}
                   </span>
                 </button>
