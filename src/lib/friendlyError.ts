@@ -51,6 +51,9 @@ const BURMESE_BODY_CODES = [
   'invalid_category',
   'auto_category_reserved',
   'reserved_category_immutable',
+  'writeoff_exceeds_debt',
+  'invalid_date_range',
+  'agent_required',
 ] as const
 
 function rawMessage(err: unknown): string {

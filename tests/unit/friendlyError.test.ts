@@ -313,4 +313,18 @@ describe('friendlyError', () => {
     ).toBe('အမျိုးအစား အမည် ထည့်ပါ')
     expect(friendlyError({ message: 'expense_not_found' })).toBe(NOT_FOUND)
   })
+
+  it('translates Fix Pack J Reports & Write-off error codes (migration 0068)', () => {
+    expect(
+      friendlyError({
+        message: 'writeoff_exceeds_debt: ပယ်ဖျက်ပမာဏသည် ကိုယ်စားလှယ် လက်ရှိကြွေးကျန် (10,000 ကျပ်) ထက် ကျော်လွန်နေပါသည်',
+      }),
+    ).toBe('ပယ်ဖျက်ပမာဏသည် ကိုယ်စားလှယ် လက်ရှိကြွေးကျန် (10,000 ကျပ်) ထက် ကျော်လွန်နေပါသည်')
+    expect(friendlyError({ message: 'invalid_date_range: ရက်စွဲ အပိုင်းအခြား မမှန်ပါ' })).toBe(
+      'ရက်စွဲ အပိုင်းအခြား မမှန်ပါ',
+    )
+    expect(friendlyError({ message: 'agent_required: ကိုယ်စားလှယ် ရွေးပါ' })).toBe(
+      'ကိုယ်စားလှယ် ရွေးပါ',
+    )
+  })
 })
