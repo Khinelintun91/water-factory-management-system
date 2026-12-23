@@ -597,7 +597,7 @@ export default function AgentDetailPage() {
     await load()
   }
 
-  // Write-off add with destructive confirmation + busy lock (G13).
+  // Write-off add with destructive confirmation + busy lock (G13 + J-E).
   function onSubmitWriteOff(e: FormEvent) {
     e.preventDefault()
     setMsg(null)
@@ -606,9 +606,21 @@ export default function AgentDetailPage() {
       setMsg('ပမာဏ မှန်ကန်စွာ ထည့်ပါ')
       return
     }
-    if (!woNote.trim()) {
-      setMsg('Write-off အတွက် အကြောင်းပြချက် ထည့်ရန် လိုပါတယ်')
+    if (woNote.trim().length < 2) {
+      setMsg('ကြွေးပယ်ဖျက် အကြောင်းရင်း (အနည်းဆုံး ၂ လုံး) ရေးပါ')
       return
+    }
+    if (outstanding !== null && !outstandingError) {
+      if (outstanding <= 0) {
+        setMsg('ဤကိုယ်စားလှယ်တွင် ကြွေးကျန် မရှိပါ')
+        return
+      }
+      if (amt > outstanding) {
+        setMsg(
+          `ပယ်ဖျက်ပမာဏသည် ကိုယ်စားလှယ် လက်ရှိကြွေးကျန် (${outstanding.toLocaleString('en-US')} ကျပ်) ထက် ကျော်လွန်နေပါသည်`,
+        )
+        return
+      }
     }
     setConfirmWriteOff(true)
   }
@@ -618,21 +630,31 @@ export default function AgentDetailPage() {
     setMsg(null)
     setNotice(null)
     setBusyAction('writeoff')
-    const { error } = await supabase.from('write_offs').insert({
-      agent_id: id,
-      amount: Number(woAmount) || 0,
-      note: woNote.trim(),
-    })
-    setBusyAction(null)
-    setConfirmWriteOff(false)
-    if (error) {
-      setMsg(friendlyError(error))
-      return
+    try {
+      const reqId =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : undefined
+      const { error } = await supabase.rpc('create_write_off', {
+        p_agent_id: id,
+        p_amount: Number(woAmount) || 0,
+        p_note: woNote.trim(),
+        p_client_request_id: reqId ?? null,
+      })
+      setConfirmWriteOff(false)
+      if (error) {
+        setMsg(friendlyError(error))
+        return
+      }
+      setWoAmount('')
+      setWoNote('')
+      setNotice('ကြွေးဖျက် မှတ်တမ်း ထည့်ပြီးပါပြီ')
+      await load()
+    } catch (err) {
+      setMsg(friendlyError(err))
+    } finally {
+      setBusyAction(null)
     }
-    setWoAmount('')
-    setWoNote('')
-    setNotice('ကြွေးဖျက် မှတ်တမ်း ထည့်ပြီးပါပြီ')
-    await load()
   }
 
   // Damage charge add with confirmation + busy lock (G13).

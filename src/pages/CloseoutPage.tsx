@@ -333,8 +333,8 @@ export default function CloseoutPage() {
       setMsg('ပမာဏ မှန်ကန်စွာ ထည့်ပါ')
       return
     }
-    if (!woNote.trim()) {
-      setMsg('Write-off အတွက် အကြောင်းပြချက် ထည့်ရန် လိုပါတယ်')
+    if (woNote.trim().length < 2) {
+      setMsg('ကြွေးပယ်ဖျက် အကြောင်းရင်း (အနည်းဆုံး ၂ လုံး) ရေးပါ')
       return
     }
     setConfirmWo(true)
@@ -344,20 +344,30 @@ export default function CloseoutPage() {
     if (!id || step2Busy) return
     setMsg(null)
     setStep2Busy('writeoff')
-    const { error } = await supabase.from('write_offs').insert({
-      agent_id: id,
-      amount: Number(woAmount) || 0,
-      note: woNote.trim(),
-    })
-    setStep2Busy(null)
-    setConfirmWo(false)
-    if (error) {
-      setMsg(friendlyError(error))
-      return
+    try {
+      const reqId =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : undefined
+      const { error } = await supabase.rpc('create_write_off', {
+        p_agent_id: id,
+        p_amount: Number(woAmount) || 0,
+        p_note: woNote.trim(),
+        p_client_request_id: reqId ?? null,
+      })
+      setConfirmWo(false)
+      if (error) {
+        setMsg(friendlyError(error))
+        return
+      }
+      setWoAmount('')
+      setWoNote('')
+      await load()
+    } catch (err) {
+      setMsg(friendlyError(err))
+    } finally {
+      setStep2Busy(null)
     }
-    setWoAmount('')
-    setWoNote('')
-    await load()
   }
 
   async function onFinalize() {

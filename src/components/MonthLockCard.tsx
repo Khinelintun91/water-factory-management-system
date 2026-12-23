@@ -23,9 +23,11 @@ import {
 export default function MonthLockCard({
   collapsible = false,
   className = '',
+  onChanged,
 }: {
   collapsible?: boolean
   className?: string
+  onChanged?: () => void
 }) {
   const { profile, isPrimaryOwner } = useAuth()
   const [locks, setLocks] = useState<string[]>([])
@@ -36,6 +38,7 @@ export default function MonthLockCard({
   const [unlockReason, setUnlockReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
+  const [okMsg, setOkMsg] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
 
   const today = todayYangon()
@@ -81,17 +84,24 @@ export default function MonthLockCard({
     if (busy || !lockEval.isValid || lockEval.isFuture) return
     setBusy(true)
     setMsg(null)
-    const { error } = await supabase
-      .from('month_locks')
-      .insert({ month: `${month}-01`, locked_by: profile?.id ?? null })
-    setBusy(false)
-    setConfirmLock(false)
-    if (error) {
-      setMsg(friendlyError(error))
-      return
+    setOkMsg(null)
+    const target = month
+    try {
+      const { error } = await supabase
+        .from('month_locks')
+        .insert({ month: `${target}-01`, locked_by: profile?.id ?? null })
+      setConfirmLock(false)
+      if (error) {
+        setMsg(friendlyError(error))
+        return
+      }
+      setMonth('')
+      setOkMsg(`${target} လ ပိတ်ပြီးပါပြီ`)
+      await load()
+      onChanged?.()
+    } finally {
+      setBusy(false)
     }
-    setMonth('')
-    await load()
   }
 
   async function doUnlock(m: string) {
@@ -103,18 +113,24 @@ export default function MonthLockCard({
     }
     setBusy(true)
     setMsg(null)
-    const { error } = await supabase.rpc('unlock_month', {
-      p_month: m,
-      p_reason: trimmed,
-    })
-    setBusy(false)
-    if (error) {
-      setMsg(friendlyError(error))
-      return
+    setOkMsg(null)
+    try {
+      const { error } = await supabase.rpc('unlock_month', {
+        p_month: m,
+        p_reason: trimmed,
+      })
+      if (error) {
+        setMsg(friendlyError(error))
+        return
+      }
+      setUnlockMonth(null)
+      setUnlockReason('')
+      setOkMsg(`${m.slice(0, 7)} လ ပြန်ဖွင့်ပြီးပါပြီ`)
+      await load()
+      onChanged?.()
+    } finally {
+      setBusy(false)
     }
-    setUnlockMonth(null)
-    setUnlockReason('')
-    await load()
   }
 
   const lockList = (
@@ -229,6 +245,11 @@ export default function MonthLockCard({
       {msg && (
         <p className="mt-2 text-sm text-red-600" role="alert">
           {msg}
+        </p>
+      )}
+      {okMsg && (
+        <p className="mt-2 text-sm font-medium text-brand-700 dark:text-brand-400">
+          {okMsg}
         </p>
       )}
 

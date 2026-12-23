@@ -1,12 +1,36 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../lib/supabase'
 import { friendlyError } from '../lib/friendlyError'
 import { fetchAll } from '../lib/fetchAll'
 import { formatMMK, personName, todayYangon, type Agent } from '../lib/types'
-import { formatMoneyInput, parseMoneyDigits, parseMoneyInt } from '../lib/moneyInput'
+import { parseMoneyInt } from '../lib/moneyInput'
+import { toYearMonth } from '../lib/expensesHelpers'
+import {
+  addDays,
+  buildReportExcelSheets,
+  computeQuickRange,
+  countUnpaidTodayTrips,
+  isWriteOffEligibleAgent,
+  monthEnd,
+  monthList,
+  newWriteOffRequestId,
+  validateReportRange,
+  validateWriteOffInput,
+  type AgentReport,
+  type AgingRow,
+  type Bucket,
+  type EmployeePerfRow,
+  type QuickRangePreset,
+  type ReportSummaryInput,
+  type TrendRow,
+  type WriteOffLite,
+} from '../lib/reportsHelpers'
+import { MoneyInput } from '../components/MoneyInput'
 import MonthLockCard from '../components/MonthLockCard'
 import {
+  Banner,
   Card,
   CardTitle,
   EmptyState,
@@ -23,7 +47,6 @@ import {
 // trend card.
 const MonthlyTrendChart = lazy(() => import('../components/MonthlyTrendChart'))
 
-// Row shapes read by this page (defined locally, like the other pages).
 interface EntryLite {
   id: string
   agent_id: string | null
@@ -33,19 +56,12 @@ interface EntryLite {
   returned_qty: number
   amount: number
   amount_collected: number
-  created_by: string | null
   created_at: string
 }
 
-interface WriteOffLite {
-  id: string
-  agent_id: string | null
-  agent_name: string | null
-  writeoff_date: string
+interface LinkedPayLite {
+  source_entry_id: string | null
   amount: number
-  note: string
-  created_by: string | null
-  created_at: string
 }
 
 interface ProfileLite {
@@ -54,78 +70,24 @@ interface ProfileLite {
   display_name: string | null
 }
 
-type Bucket = 'd30' | 'd60' | 'd60p'
-
-interface AgingRow {
-  bucket: Bucket
-  agent: string
-  date: string
-  days: number
-  amount: number
-}
-
-interface AgentReport {
+interface DisputeLite {
   id: string
-  name: string
-  closed: boolean
-  deleted: boolean
-  sales: number
-  collected: number
-  writeOff: number
-  receivable: number
-  bottles: number
-  deposit: number
+  status: string
 }
 
-interface Report {
-  sales: number
-  collected: number
-  writeOffs: number
-  expenseTotal: number
-  byCategory: { name: string; total: number }[]
-  payroll: number
-  profit: number
-  forfeitureIncome: number
-  refunds: number
-  depositLiability: number
-  receivable: number
-  receivableRaw: number
-  aging: Record<Bucket, number>
-  agingRows: AgingRow[]
-  perAgent: AgentReport[]
-}
-
-interface TrendRow {
-  month: string
-  sales: number
-  costs: number
-  profit: number
-}
-
-interface EmployeePerfRow {
-  id: string
-  bottles: number
-  cash: number
-  debtCollected: number
-  total: number
-}
-
-/**
- * Shape returned by the report_range RPC (migration 0020), which computes
- * the whole report server-side. Mirrors Report plus the page's auxiliary
- * datasets (employee performance, in-range write-off list, data-presence
- * flag, earliest entry year for the trend year picker).
- */
-interface ReportRpc extends Report {
+interface ReportRpc extends ReportSummaryInput {
   employeePerf: EmployeePerfRow[]
   rangeWriteOffs: WriteOffLite[]
   hasData: boolean
   earliestYear: number | null
 }
 
-const EMPTY_REPORT: Report = {
+const EMPTY_REPORT: ReportSummaryInput = {
   sales: 0,
+  damageCharges: 0,
   collected: 0,
+  collectedCash: 0,
+  collectedDigital: 0,
   writeOffs: 0,
   expenseTotal: 0,
   byCategory: [],
@@ -141,42 +103,18 @@ const EMPTY_REPORT: Report = {
   perAgent: [],
 }
 
-/** Last day (YYYY-MM-DD) of the month containing a YYYY-MM-DD date. */
-function monthEnd(dateStr: string): string {
-  const [y, m] = dateStr.split('-').map(Number)
-  const last = new Date(Date.UTC(y, m, 0)).getUTCDate()
-  return `${y}-${String(m).padStart(2, '0')}-${String(last).padStart(2, '0')}`
-}
-
-/** The `count` months ending at endMonth ('YYYY-MM'), ascending. */
-function monthList(endMonth: string, count: number): string[] {
-  const y = Number(endMonth.slice(0, 4))
-  const m = Number(endMonth.slice(5, 7))
-  const out: string[] = []
-  for (let i = count - 1; i >= 0; i--) {
-    const d = new Date(Date.UTC(y, m - 1 - i, 1))
-    out.push(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`)
-  }
-  return out
-}
-
 const BUCKET_LABELS: Record<Bucket, string> = {
   d30: 'ရက် ၃၀ အတွင်း',
   d60: 'ရက် ၃၁–၆၀',
   d60p: 'ရက် ၆၀ ကျော်',
 }
 
-interface DisputeLite {
-  id: string
-  status: string
-}
-
-/** Shift a YYYY-MM-DD date by `delta` days (UTC math, date-only). */
-function addDays(dateStr: string, delta: number): string {
-  const d = new Date(`${dateStr}T00:00:00Z`)
-  d.setUTCDate(d.getUTCDate() + delta)
-  return d.toISOString().slice(0, 10)
-}
+const QUICK_PRESETS: { id: QuickRangePreset; label: string }[] = [
+  { id: 'today', label: 'ဒီနေ့' },
+  { id: 'this_month', label: 'ဒီလ' },
+  { id: 'last_month', label: 'ပြီးခဲ့သည့်လ' },
+  { id: 'this_year', label: 'ဒီနှစ်' },
+]
 
 type BriefSeverity = 'high' | 'warn' | 'info'
 type BriefGroup = 'dispute' | 'debt' | 'sales'
@@ -210,30 +148,31 @@ const BRIEF_SEVERITY: Record<
 
 export default function ReportsPage() {
   const { profile, isOM } = useAuth()
-  const today = todayYangon()
-  const [from, setFrom] = useState(`${today.slice(0, 7)}-01`)
-  const [to, setTo] = useState(monthEnd(today))
-  const [applied, setApplied] = useState({ from, to })
+  const [today, setToday] = useState(() => todayYangon())
+  const [from, setFrom] = useState(() => `${todayYangon().slice(0, 7)}-01`)
+  const [to, setTo] = useState(() => monthEnd(todayYangon()))
+  const [applied, setApplied] = useState(() => {
+    const t = todayYangon()
+    return { from: `${t.slice(0, 7)}-01`, to: monthEnd(t) }
+  })
+  const [rangeErr, setRangeErr] = useState<string | null>(null)
 
   const [agents, setAgents] = useState<Agent[]>([])
   const [profiles, setProfiles] = useState<ProfileLite[]>([])
-  // The whole report (range figures, aging, per-agent, employee table,
-  // in-range write-offs) now comes from the report_range RPC — the page no
-  // longer downloads the full entry/payment history to aggregate locally.
+  const [lockedMonths, setLockedMonths] = useState<Set<string>>(() => new Set())
+  const [agentDebtById, setAgentDebtById] = useState<Map<string, number>>(() => new Map())
+
   const [reportData, setReportData] = useState<ReportRpc | null>(null)
-  // Rolling 24-month trend from the report_months RPC.
   const [trend, setTrend] = useState<TrendRow[]>([])
   const [loading, setLoading] = useState(true)
-  const [msg, setMsg] = useState<string | null>(null)
+  const [loadErr, setLoadErr] = useState<string | null>(null)
   const [showAgingDetail, setShowAgingDetail] = useState(false)
   const [exporting, setExporting] = useState(false)
 
   // Daily Brief (always about TODAY, independent of the applied range).
-  // Its aging buckets come from the report_aging RPC; its entry-level
-  // checks only ever look at today and the previous 7 days, so the entry
-  // fetch is bounded to that window.
   const [openDisputes, setOpenDisputes] = useState(0)
   const [briefEntries, setBriefEntries] = useState<EntryLite[]>([])
+  const [todayLinkedPaid, setTodayLinkedPaid] = useState<Map<string, number>>(() => new Map())
   const [briefAging, setBriefAging] = useState<Record<Bucket, number>>({
     d30: 0,
     d60: 0,
@@ -243,41 +182,61 @@ export default function ReportsPage() {
   const [focusDebt, setFocusDebt] = useState(true)
   const [focusSales, setFocusSales] = useState(true)
 
-  // Write-off form.
+  // Write-off form (J-E / J-F / J6).
   const [woAgentId, setWoAgentId] = useState('')
   const [woAmount, setWoAmount] = useState('')
   const [woNote, setWoNote] = useState('')
+  const [woConfirming, setWoConfirming] = useState(false)
+  const [woRequestId, setWoRequestId] = useState(() => newWriteOffRequestId())
   const [woMsg, setWoMsg] = useState<string | null>(null)
   const [woOk, setWoOk] = useState<string | null>(null)
   const [woBusy, setWoBusy] = useState(false)
   const [okMsg, setOkMsg] = useState<string | null>(null)
 
-  // Trend controls: rolling window size, or a calendar year.
+  // Trend controls: rolling window size, or a full calendar year (SPEC.md:30).
   const [trendCount, setTrendCount] = useState<6 | 12 | 24>(12)
   const [trendYear, setTrendYear] = useState('')
-  // Per-year trend rows from report_months (12 months of trendYear).
   const [yearTrendRows, setYearTrendRows] = useState<TrendRow[]>([])
+  const [yearTrendLoading, setYearTrendLoading] = useState(false)
+  const [yearTrendErr, setYearTrendErr] = useState<string | null>(null)
+  const [yearTrendReload, setYearTrendReload] = useState(0)
+
+  const loadSeqRef = useRef(0)
+
+  const resetWoConfirm = useCallback(() => {
+    setWoConfirming(false)
+    setWoRequestId(newWriteOffRequestId())
+  }, [])
 
   const load = useCallback(async () => {
+    const seq = ++loadSeqRef.current
     setLoading(true)
-    setMsg(null)
+    setLoadErr(null)
     try {
       const { from: f, to: t } = applied
       const trendMonths = monthList(t.slice(0, 7), 24)
-      // The Daily Brief only inspects today and the previous 7 days, so
-      // its entry fetch is bounded to that window (its aging buckets come
-      // from the report_aging RPC instead of a full-history scan).
       const briefFrom = addDays(today, -7)
-      const [ag, pf, dsp, bEn, rr, tm, ra] = await Promise.all([
-        supabase.from('agents').select('*').order('name'),
-        supabase.from('profiles').select('id, username, display_name').order('username'),
-        // Daily Brief: open-dispute count (small, bounded by open rows).
+
+      const [agRows, pfRows, lockRes, dsp, bEn, linkedToday, rr, tm, ra, colRes] = await Promise.all([
+        fetchAll<Agent>((a, b) =>
+          supabase.from('agents').select('*').order('name').order('id').range(a, b),
+        ),
+        fetchAll<ProfileLite>((a, b) =>
+          supabase
+            .from('profiles')
+            .select('id, username, display_name')
+            .order('username')
+            .order('id')
+            .range(a, b),
+        ),
+        supabase.from('month_locks').select('month'),
         fetchAll<DisputeLite>((a, b) =>
           supabase
             .from('disputes')
             .select('id, status')
             .eq('status', 'open')
             .order('created_at', { ascending: true })
+            .order('id', { ascending: true })
             .range(a, b),
         ),
         fetchAll<EntryLite>((a, b) =>
@@ -288,9 +247,18 @@ export default function ReportsPage() {
             .lte('entry_date', today)
             .order('entry_date', { ascending: true })
             .order('created_at', { ascending: true })
+            .order('id', { ascending: true })
             .range(a, b),
         ),
-        // The report itself: one server-side aggregation round trip.
+        fetchAll<LinkedPayLite>((a, b) =>
+          supabase
+            .from('agent_payments')
+            .select('source_entry_id, amount')
+            .eq('payment_date', today)
+            .not('source_entry_id', 'is', null)
+            .order('id', { ascending: true })
+            .range(a, b),
+        ),
         supabase.rpc('report_range', { p_from: f, p_to: t }),
         supabase.rpc('report_months', {
           p_from_month: trendMonths[0],
@@ -299,76 +267,109 @@ export default function ReportsPage() {
           p_exp_cap: t,
         }),
         supabase.rpc('report_aging', { p_as_of: today }),
+        // Canonical live all-time debt per agent for the write-off form guard (J6).
+        supabase.rpc('collections_summary', { p_from: null, p_to: null }),
       ])
-      if (ag.error) throw new Error(ag.error.message)
-      if (pf.error) throw new Error(pf.error.message)
+      if (lockRes.error) throw new Error(lockRes.error.message)
       if (rr.error) throw new Error(rr.error.message)
       if (tm.error) throw new Error(tm.error.message)
       if (ra.error) throw new Error(ra.error.message)
-      setProfiles((pf.data ?? []) as ProfileLite[])
-      setAgents((ag.data ?? []) as Agent[])
+      if (colRes.error) throw new Error(colRes.error.message)
+      if (seq !== loadSeqRef.current) return
+
+      const linkedMap = new Map<string, number>()
+      for (const lp of linkedToday) {
+        if (!lp.source_entry_id) continue
+        linkedMap.set(
+          lp.source_entry_id,
+          (linkedMap.get(lp.source_entry_id) ?? 0) + (Number(lp.amount) || 0),
+        )
+      }
+
+      const debtMap = new Map<string, number>()
+      for (const c of (colRes.data ?? []) as { agent_id: string; outstanding: number }[]) {
+        debtMap.set(c.agent_id, Number(c.outstanding) || 0)
+      }
+
+      setProfiles(pfRows)
+      setAgents(agRows)
+      setLockedMonths(
+        new Set(((lockRes.data ?? []) as { month: string }[]).map((l) => toYearMonth(l.month))),
+      )
+      setAgentDebtById(debtMap)
       setReportData(rr.data as ReportRpc)
       setTrend((tm.data ?? []) as TrendRow[])
       setBriefAging((ra.data ?? { d30: 0, d60: 0, d60p: 0 }) as Record<Bucket, number>)
       setOpenDisputes(dsp.length)
       setBriefEntries(bEn)
+      setTodayLinkedPaid(linkedMap)
     } catch (err) {
-      setMsg(friendlyError(err))
+      if (seq !== loadSeqRef.current) return
+      setLoadErr(friendlyError(err))
+    } finally {
+      if (seq === loadSeqRef.current) setLoading(false)
     }
-    setLoading(false)
-  }, [applied])
+  }, [applied, today])
 
   useEffect(() => {
-    load()
+    void load()
   }, [load])
 
-  // Report figures: computed server-side by the report_range RPC
-  // (migration 0020 — the old app's getReport math, on this repo's column
-  // names; entry.amount is the server-computed delivered x unit price).
-  // Only the final display sorts run client-side, with the original
-  // comparators, so ordering matches the old in-browser computation.
-  const report = useMemo<Report>(() => {
+  // Midnight Yangon rollover: update today & refresh Daily Brief / month locks (J8).
+  useEffect(() => {
+    const checkRollover = () => {
+      if (document.visibilityState === 'hidden') return
+      const nowToday = todayYangon()
+      if (nowToday !== today) setToday(nowToday)
+    }
+    document.addEventListener('visibilitychange', checkRollover)
+    window.addEventListener('focus', checkRollover)
+    return () => {
+      document.removeEventListener('visibilitychange', checkRollover)
+      window.removeEventListener('focus', checkRollover)
+    }
+  }, [today])
+
+  const report = useMemo<ReportSummaryInput>(() => {
     if (!reportData) return EMPTY_REPORT
-    const perAgent = [...reportData.perAgent].sort(
+    const perAgent = [...(reportData.perAgent ?? [])].sort(
       (a, b) => b.receivable - a.receivable || a.name.localeCompare(b.name),
     )
-    const agingRows = [...reportData.agingRows].sort(
+    const agingRows = [...(reportData.agingRows ?? [])].sort(
       (a, b) => b.days - a.days || b.amount - a.amount,
     )
     return {
-      sales: reportData.sales,
-      collected: reportData.collected,
-      writeOffs: reportData.writeOffs,
-      expenseTotal: reportData.expenseTotal,
-      byCategory: reportData.byCategory,
-      payroll: reportData.payroll,
-      profit: reportData.profit,
-      forfeitureIncome: reportData.forfeitureIncome,
-      refunds: reportData.refunds,
-      depositLiability: reportData.depositLiability,
-      receivable: reportData.receivable,
-      receivableRaw: reportData.receivableRaw,
-      aging: reportData.aging,
-      agingRows,
-      perAgent,
+      sales: Number(reportData.sales) || 0,
+      damageCharges: Number(reportData.damageCharges) || 0,
+      collected: Number(reportData.collected) || 0,
+      collectedCash: Number(reportData.collectedCash) || 0,
+      collectedDigital: Number(reportData.collectedDigital) || 0,
+      writeOffs: Number(reportData.writeOffs) || 0,
+      expenseTotal: Number(reportData.expenseTotal) || 0,
+      byCategory: reportData.byCategory ?? [],
+      payroll: Number(reportData.payroll) || 0,
+      profit: Number(reportData.profit) || 0,
+      forfeitureIncome: Number(reportData.forfeitureIncome) || 0,
+      refunds: Number(reportData.refunds) || 0,
+      depositLiability: Number(reportData.depositLiability) || 0,
+      receivable: Number(reportData.receivable) || 0,
+      receivableRaw: Number(reportData.receivableRaw) || 0,
+      aging: reportData.aging ?? { d30: 0, d60: 0, d60p: 0 },
+      agingRows: agingRows as AgingRow[],
+      perAgent: perAgent as AgentReport[],
     }
   }, [reportData])
 
-  // Display names for created_by lookups (write-off list, employee table).
   const profileNameById = useMemo(
     () => new Map(profiles.map((p) => [p.id, personName(p)])),
     [profiles],
   )
 
-  // Per-employee performance for the applied range, grouped by who recorded
-  // the work: entries give bottles delivered + cash collected at delivery,
-  // payments give debt collected afterwards.
   const employeePerf = useMemo(
     () => [...(reportData?.employeePerf ?? [])].sort((a, b) => b.total - a.total),
     [reportData],
   )
 
-  // Write-offs inside the applied range, newest first (the form's list).
   const rangeWriteOffs = useMemo(
     () =>
       [...(reportData?.rangeWriteOffs ?? [])].sort(
@@ -379,53 +380,46 @@ export default function ReportsPage() {
     [reportData],
   )
 
-  // The rolling 24-month trend is fetched by load() via the report_months
-  // RPC (state `trend`); the UI below shows a 6/12/24-month slice of it.
-
-  // Per-year trend mode: all 12 months of the selected calendar year via
-  // report_months, with the same profit math as the main report (sales +
-  // forfeiture - expenses - payroll(base+bonus) - write-offs). Entries /
-  // write-offs / settlements stay capped at the applied `to` (mirroring
-  // the main report datasets); the year's expenses/payroll cover the
-  // full calendar year, as the page's per-year datasets always did.
+  // Per-year 12-month view (SPEC.md:30): ALWAYS fetch all 12 months of the
+  // chosen calendar year (`p_cap: ${trendYear}-12-31`, independent of applied.to)
+  // and surface errors honestly with a Retry button (fixes J4 & J7).
   useEffect(() => {
     if (!trendYear) {
       setYearTrendRows([])
+      setYearTrendErr(null)
+      setYearTrendLoading(false)
       return
     }
     let cancelled = false
+    setYearTrendLoading(true)
+    setYearTrendErr(null)
     ;(async () => {
       try {
+        const yearEnd = `${trendYear}-12-31`
         const { data, error } = await supabase.rpc('report_months', {
           p_from_month: `${trendYear}-01`,
           p_months: 12,
-          p_cap: applied.to,
-          p_exp_cap: `${trendYear}-12-31`,
+          p_cap: yearEnd,
+          p_exp_cap: yearEnd,
         })
         if (error) throw new Error(error.message)
         if (!cancelled) setYearTrendRows((data ?? []) as TrendRow[])
-      } catch {
-        /* year mode simply shows zeroed months if the RPC is unavailable */
+      } catch (err) {
         if (!cancelled) {
-          setYearTrendRows(
-            Array.from({ length: 12 }, (_, i) => ({
-              month: `${trendYear}-${String(i + 1).padStart(2, '0')}`,
-              sales: 0,
-              costs: 0,
-              profit: 0,
-            })),
-          )
+          setYearTrendRows([])
+          setYearTrendErr(friendlyError(err))
         }
+      } finally {
+        if (!cancelled) setYearTrendLoading(false)
       }
     })()
     return () => {
       cancelled = true
     }
-  }, [trendYear, applied])
+  }, [trendYear, yearTrendReload])
 
   const displayTrend = trendYear ? yearTrendRows : trend.slice(-trendCount)
 
-  // Month-over-month change for the rolling trend (last month vs previous).
   const momChange = (pick: (t: TrendRow) => number) => {
     if (trend.length < 2) return null
     const cur = pick(trend[trend.length - 1]!)
@@ -434,7 +428,6 @@ export default function ReportsPage() {
     return ((cur - prev) / Math.abs(prev)) * 100
   }
   const momProfit = momChange((t) => t.profit)
-  // The last month of the rolling trend — the "ယခုလ" of the summary cards.
   const currentTrendMonth = trend.length ? trend[trend.length - 1]! : null
   const bestTrendMonth = displayTrend.length
     ? displayTrend.reduce((best, t) => (t.profit > best.profit ? t : best), displayTrend[0]!)
@@ -449,8 +442,6 @@ export default function ReportsPage() {
   }, [reportData, today])
 
   // --- Daily Brief ---------------------------------------------------------
-  // (briefAging is state, set from the report_aging RPC in load().)
-
   const briefItems = useMemo<BriefItem[]>(() => {
     const items: BriefItem[] = []
     if (openDisputes > 0) {
@@ -475,7 +466,7 @@ export default function ReportsPage() {
       })
     }
     const todayEntries = briefEntries.filter((e) => e.entry_date === today)
-    const unpaidTrips = todayEntries.filter((e) => e.amount > e.amount_collected).length
+    const unpaidTrips = countUnpaidTodayTrips(todayEntries, todayLinkedPaid)
     if (unpaidTrips > 0) {
       items.push({
         group: 'debt',
@@ -525,7 +516,7 @@ export default function ReportsPage() {
       })
     }
     return items
-  }, [openDisputes, briefAging, briefEntries, today])
+  }, [openDisputes, briefAging, briefEntries, todayLinkedPaid, today])
 
   const briefVisible = briefItems.filter(
     (i) =>
@@ -534,45 +525,91 @@ export default function ReportsPage() {
       (i.group === 'sales' && focusSales),
   )
 
-  // --- Write-off form --------------------------------------------------------
-  async function onAddWriteOff() {
+  // --- Date range apply & quick presets (J12) ------------------------------
+  function onApplyRange() {
+    const check = validateReportRange(from, to)
+    if (!check.valid) {
+      setRangeErr(check.error ?? 'ရက်စွဲ အပိုင်းအခြား မမှန်ပါ')
+      return
+    }
+    setRangeErr(null)
+    setApplied({ from, to })
+  }
+
+  function onQuickPreset(preset: QuickRangePreset) {
+    const next = computeQuickRange(preset, today)
+    setRangeErr(null)
+    setFrom(next.from)
+    setTo(next.to)
+    setApplied(next)
+  }
+
+  // --- Write-off form (J-E / J-F / J6) -------------------------------------
+  const eligibleWriteOffAgents = useMemo(
+    () => agents.filter((a) => isWriteOffEligibleAgent(a)),
+    [agents],
+  )
+  const selectedWoAgent = useMemo(
+    () => eligibleWriteOffAgents.find((a) => a.id === woAgentId) ?? null,
+    [eligibleWriteOffAgents, woAgentId],
+  )
+  const selectedWoDebt = useMemo(() => {
+    if (!woAgentId) return null
+    return agentDebtById.has(woAgentId) ? (agentDebtById.get(woAgentId) ?? 0) : null
+  }, [woAgentId, agentDebtById])
+  const woAmountNum = parseMoneyInt(woAmount)
+  const todayMonthLocked = lockedMonths.has(toYearMonth(today))
+
+  function onStartWriteOffConfirm() {
     setWoMsg(null)
     setWoOk(null)
-    const agent = agents.find((a) => a.id === woAgentId)
-    if (!agent) {
-      setWoMsg('ကိုယ်စားလှယ် ရွေးပါ')
-      return
-    }
-    const amount = parseMoneyInt(woAmount)
-    if (!Number.isInteger(amount) || amount <= 0) {
-      setWoMsg('ပမာဏကို မှန်ကန်သော ကိန်းပြည့် ထည့်ပါ')
-      return
-    }
-    if (!woNote.trim()) {
-      setWoMsg('အကြောင်းရင်း ထည့်ပါ')
-      return
-    }
     if (!profile) {
       setWoMsg('အကောင့် ပြန်ဝင်ပြီးမှ ထပ်ကြိုးစားပါ')
       return
     }
-    setWoBusy(true)
-    const { error } = await supabase.from('write_offs').insert({
-      agent_id: agent.id,
-      agent_name: agent.name,
-      amount,
-      note: woNote.trim(),
-      created_by: profile.id,
+    const check = validateWriteOffInput({
+      agentId: woAgentId,
+      amount: woAmountNum,
+      note: woNote,
+      agentDebt: selectedWoDebt,
+      todayStr: today,
+      lockedMonths,
     })
-    if (error) {
-      setWoMsg(friendlyError(error))
-    } else {
+    if (!check.ok) {
+      setWoMsg(check.error ?? 'အချက်အလက် မှန်ကန်စွာ ထည့်ပါ')
+      return
+    }
+    setWoConfirming(true)
+  }
+
+  async function onConfirmWriteOff() {
+    if (woBusy || !selectedWoAgent) return
+    setWoBusy(true)
+    setWoMsg(null)
+    setWoOk(null)
+    try {
+      const { error } = await supabase.rpc('create_write_off', {
+        p_agent_id: selectedWoAgent.id,
+        p_amount: woAmountNum,
+        p_note: woNote.trim(),
+        p_client_request_id: woRequestId,
+      })
+      if (error) {
+        setWoMsg(friendlyError(error))
+        setWoConfirming(false)
+        return
+      }
       setWoOk('ကြွေးပယ်ဖျက် မှတ်တမ်း သိမ်းပြီးပါပြီ')
       setWoAmount('')
       setWoNote('')
+      setWoConfirming(false)
+      setWoRequestId(newWriteOffRequestId())
       await load()
+    } catch (err) {
+      setWoMsg(friendlyError(err))
+    } finally {
+      setWoBusy(false)
     }
-    setWoBusy(false)
   }
 
   const hasData = reportData?.hasData ?? false
@@ -580,72 +617,44 @@ export default function ReportsPage() {
   async function exportExcel() {
     if (exporting) return
     setExporting(true)
-    setMsg(null)
+    setLoadErr(null)
     setOkMsg(null)
     try {
       const XLSX = await import('xlsx')
       const wb = XLSX.utils.book_new()
-      const summary: (string | number)[][] = [
-        ['အချိန်ကာလ', `${applied.from} မှ ${applied.to}`],
-        ['ကျသင့်ငွေ', report.sales],
-        ['ကောက်ခံရငွေ', report.collected],
-        ['ကြွေးကျန်', report.receivable],
-        ['ပိုပေးထားငွေ', report.receivable - report.receivableRaw],
-        ['အသုံးစရိတ်', report.expenseTotal],
-        ['လစာ', report.payroll],
-        ['လျော်ကြေး/စွန့်ပစ်', report.writeOffs],
-        ['ဗူးမအပ်၍ ရငွေ', report.forfeitureIncome],
-        ['အမြတ်', report.profit],
-        ['အပေါင် စုစုပေါင်း', report.depositLiability],
-        ['ပြန်အမ်းပြီး', report.refunds],
-      ]
-      XLSX.utils.book_append_sheet(
-        wb,
-        XLSX.utils.aoa_to_sheet([['အကြောင်းအရာ', 'ပမာဏ (ကျပ်)'], ...summary]),
-        'အကျဉ်းချုပ်',
-      )
-      const perAgentRows: (string | number)[][] = [
-        ['အမည်', 'ကျသင့်ငွေ', 'ကောက်ခံရငွေ', 'လျော်ကြေး/စွန့်ပစ်', 'ကြွေးကျန်', 'လက်ထဲ ဗူး', 'အပေါင်'],
-        ...report.perAgent.map((a) => [
-          a.name,
-          a.sales,
-          a.collected,
-          a.writeOff,
-          a.receivable,
-          a.bottles,
-          a.deposit,
-        ]),
-      ]
-      XLSX.utils.book_append_sheet(
-        wb,
-        XLSX.utils.aoa_to_sheet(perAgentRows),
-        'ကိုယ်စားလှယ်အလိုက်',
-      )
-      const catRows: (string | number)[][] = [
-        ['အမျိုးအစား', 'ပမာဏ (ကျပ်)'],
-        ...report.byCategory.map((c) => [c.name, c.total]),
-        ['စုစုပေါင်း', report.expenseTotal],
-      ]
-      XLSX.utils.book_append_sheet(
-        wb,
-        XLSX.utils.aoa_to_sheet(catRows),
-        'စရိတ်အမျိုးအစား',
-      )
+      const sheets = buildReportExcelSheets({
+        from: applied.from,
+        to: applied.to,
+        report,
+        employeePerf,
+        rangeWriteOffs,
+        displayTrend,
+        profileNameById,
+      })
+      for (const s of sheets) {
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(s.rows), s.name)
+      }
       XLSX.writeFile(wb, `report-${applied.from}-${applied.to}.xlsx`)
       setOkMsg('Excel ဖိုင် ဒေါင်းလုပ် လုပ်ပြီးပါပြီ')
     } catch (err) {
-      setMsg(friendlyError(err))
+      setLoadErr(friendlyError(err))
+    } finally {
+      setExporting(false)
     }
-    setExporting(false)
   }
 
-  const cards: { label: string; value: number; highlight?: boolean }[] = [
+  const collectedSub =
+    report.collectedDigital > 0
+      ? `ငွေသား ${formatMMK(report.collectedCash)} · ဒစ်ဂျစ်တယ် ${formatMMK(report.collectedDigital)}`
+      : undefined
+
+  const cards: { label: string; value: number; sub?: string; highlight?: boolean }[] = [
     { label: 'ကျသင့်ငွေ', value: report.sales },
-    { label: 'ကောက်ခံရငွေ', value: report.collected },
+    { label: 'ပျက်စီးကြေး', value: report.damageCharges },
+    { label: 'ကောက်ခံရငွေ', value: report.collected, sub: collectedSub },
     { label: 'ကြွေးကျန်', value: report.receivable },
-    // Agents who overpaid: floored receivable minus the raw ledger net is
-    // exactly the total credit the factory holds for agents (owner's line —
-    // overpayment is not an error, and it must not net against others' debt).
+    // Agents who overpaid: floored receivable minus raw open-agent ledger net
+    // equals total advance credit held by the factory (closed agents excluded).
     { label: 'ပိုပေးထားငွေ', value: report.receivable - report.receivableRaw },
     { label: 'အသုံးစရိတ်', value: report.expenseTotal },
     { label: 'လစာ', value: report.payroll },
@@ -701,6 +710,8 @@ export default function ReportsPage() {
         </div>
         {loading ? (
           <LoadingState />
+        ) : loadErr && !reportData ? (
+          <p className="text-sm text-red-600">{loadErr}</p>
         ) : briefItems.length === 0 ? (
           <div
             className={`flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-sm ${BRIEF_SEVERITY.info.rowCls}`}
@@ -736,12 +747,27 @@ export default function ReportsPage() {
       </Card>
 
       <Card className="space-y-3 print:hidden">
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="flex flex-wrap gap-2">
+          {QUICK_PRESETS.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => onQuickPreset(p.id)}
+              className="inline-flex min-h-[44px] items-center rounded-full bg-stone-100 px-3.5 text-sm font-medium text-stone-700 transition hover:bg-stone-200 active:scale-[0.98] dark:bg-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-700"
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           <Field label="ရက်စ မှ">
             <input
               type="date"
               value={from}
-              onChange={(e) => setFrom(e.target.value)}
+              onChange={(e) => {
+                setFrom(e.target.value)
+                setRangeErr(null)
+              }}
               className={inputCls}
             />
           </Field>
@@ -749,13 +775,21 @@ export default function ReportsPage() {
             <input
               type="date"
               value={to}
-              onChange={(e) => setTo(e.target.value)}
+              onChange={(e) => {
+                setTo(e.target.value)
+                setRangeErr(null)
+              }}
               className={inputCls}
             />
           </Field>
         </div>
+        {rangeErr && (
+          <p className="text-sm text-red-600" role="alert">
+            {rangeErr}
+          </p>
+        )}
         <div className="flex flex-wrap gap-2">
-          <PrimaryButton onClick={() => setApplied({ from, to })} className="flex-1">
+          <PrimaryButton onClick={onApplyRange} className="flex-1">
             အစီရင်ခံစာ ကြည့်ရန်
           </PrimaryButton>
           <SecondaryButton
@@ -768,16 +802,25 @@ export default function ReportsPage() {
         </div>
       </Card>
 
-      {msg && <p className="text-sm text-red-600">{msg}</p>}
-      {okMsg && <p className="text-sm text-emerald-600 dark:text-emerald-400">{okMsg}</p>}
+      {loadErr && (
+        <Banner tone="red">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>{loadErr}</span>
+            <SecondaryButton size="sm" onClick={() => void load()} disabled={loading}>
+              ထပ်မံ ကြိုးစားမည်
+            </SecondaryButton>
+          </div>
+        </Banner>
+      )}
+      {okMsg && <Banner tone="brand">{okMsg}</Banner>}
 
       {loading ? (
         <LoadingState />
-      ) : !hasData ? (
+      ) : loadErr && !reportData ? null : !hasData ? (
         <EmptyState text="ဒီကာလအတွင်း စာရင်း မရှိသေးပါ — ကာလ ပြောင်းပြီး ပြန်ကြည့်ပါ။" />
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3 lg:grid-cols-5">
+          <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3 lg:grid-cols-4">
             {cards.map((c) =>
               c.highlight ? (
                 <div
@@ -794,6 +837,7 @@ export default function ReportsPage() {
                   key={c.label}
                   label={c.label}
                   value={formatMMK(c.value)}
+                  sub={c.sub}
                   tone={c.label === 'ကြွေးကျန်' && c.value > 0 ? 'danger' : 'default'}
                 />
               ),
@@ -823,7 +867,7 @@ export default function ReportsPage() {
 
           <Card className="space-y-3">
             <CardTitle>ကြွေး သက်တမ်း (ကြွေးကျန် ခွဲခြားချက်)</CardTitle>
-            <div className="grid grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
               {(Object.keys(BUCKET_LABELS) as Bucket[]).map((b) => (
                 <StatCard
                   key={b}
@@ -834,6 +878,7 @@ export default function ReportsPage() {
               ))}
             </div>
             <button
+              type="button"
               onClick={() => setShowAgingDetail((v) => !v)}
               className="inline-flex min-h-[44px] items-center text-sm font-medium text-brand-700 print:hidden dark:text-brand-300"
             >
@@ -854,7 +899,7 @@ export default function ReportsPage() {
                     {report.agingRows.map((r, i) => (
                       <tr key={i} className="border-b border-stone-100 last:border-0 dark:border-neutral-800/70">
                         <td className="py-2 pr-2">{r.agent}</td>
-                        <td className="py-2 pr-2">{r.date}</td>
+                        <td className="py-2 pr-2 whitespace-nowrap">{r.date}</td>
                         <td className="py-2 pr-2 text-right tabular-nums">{r.days}</td>
                         <td className="py-2 text-right tabular-nums">{formatMMK(r.amount)}</td>
                       </tr>
@@ -875,11 +920,12 @@ export default function ReportsPage() {
           <Card className="space-y-3">
             <CardTitle>ကိုယ်စားလှယ်အလိုက် အကျဉ်းချုပ်</CardTitle>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[560px] text-sm">
+              <table className="w-full min-w-[660px] text-sm">
                 <thead>
                   <tr className="border-b border-stone-200 text-left text-stone-500 dark:border-neutral-800 dark:text-neutral-400">
                     <th className="py-2 pr-2 font-medium">အမည်</th>
                     <th className="py-2 pr-2 text-right font-medium">ကျသင့်ငွေ</th>
+                    <th className="py-2 pr-2 text-right font-medium">ပျက်စီးကြေး</th>
                     <th className="py-2 pr-2 text-right font-medium">ကောက်ခံရငွေ</th>
                     <th className="py-2 pr-2 text-right font-medium">လျော်ကြေး</th>
                     <th className="py-2 pr-2 text-right font-medium">ကြွေးကျန်</th>
@@ -891,14 +937,29 @@ export default function ReportsPage() {
                   {report.perAgent.map((a) => (
                     <tr key={a.id} className="border-b border-stone-100 last:border-0 dark:border-neutral-800/70">
                       <td className="py-2 pr-2 font-medium">
-                        {a.name}
                         {a.deleted ? (
-                          <span className="ml-1 text-xs text-red-600">(ဖျက်ပြီး)</span>
-                        ) : a.closed ? (
-                          <span className="ml-1 text-xs text-stone-400 dark:text-neutral-500">(ပိတ်ပြီး)</span>
-                        ) : null}
+                          <span>
+                            {a.name}
+                            <span className="ml-1 text-xs text-red-600">(ဖျက်ပြီး)</span>
+                          </span>
+                        ) : (
+                          <Link
+                            to={`/agents/${a.id}`}
+                            className="text-brand-700 hover:underline dark:text-brand-300"
+                          >
+                            {a.name}
+                            {a.closed && (
+                              <span className="ml-1 text-xs text-stone-400 dark:text-neutral-500">
+                                (ပိတ်ပြီး)
+                              </span>
+                            )}
+                          </Link>
+                        )}
                       </td>
                       <td className="py-2 pr-2 text-right tabular-nums">{formatMMK(a.sales)}</td>
+                      <td className="py-2 pr-2 text-right tabular-nums">
+                        {formatMMK(a.damageCharges)}
+                      </td>
                       <td className="py-2 pr-2 text-right tabular-nums">{formatMMK(a.collected)}</td>
                       <td className="py-2 pr-2 text-right tabular-nums">{formatMMK(a.writeOff)}</td>
                       <td
@@ -914,7 +975,7 @@ export default function ReportsPage() {
                   ))}
                   {report.perAgent.length === 0 && (
                     <tr>
-                      <td colSpan={7} className="py-2 text-stone-500 dark:text-neutral-400">
+                      <td colSpan={8} className="py-2 text-stone-500 dark:text-neutral-400">
                         ကိုယ်စားလှယ် မရှိသေးပါ
                       </td>
                     </tr>
@@ -925,15 +986,21 @@ export default function ReportsPage() {
           </Card>
 
           <Card className="space-y-3">
-            <CardTitle>ဝန်ထမ်းအလိုက် စွမ်းဆောင်ရည်</CardTitle>
+            <div>
+              <CardTitle>ဝန်ထမ်းအလိုက် စွမ်းဆောင်ရည်</CardTitle>
+              <p className="mt-1 text-xs text-stone-500 dark:text-neutral-400">
+                လက်ခံသူ (received_by) အလိုက် ပေါင်းပြထားသည် · KBZPay/WavePay/ဘဏ် ငွေများသည် စက်ရုံအကောင့်ထဲ တိုက်ရိုက်ဝင်ပါသည်
+              </p>
+            </div>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[560px] text-sm">
+              <table className="w-full min-w-[660px] text-sm">
                 <thead>
                   <tr className="border-b border-stone-200 text-left text-stone-500 dark:border-neutral-800 dark:text-neutral-400">
                     <th className="py-2 pr-2 font-medium">ဝန်ထမ်း</th>
                     <th className="py-2 pr-2 text-right font-medium">ပို့ဗူး</th>
-                    <th className="py-2 pr-2 text-right font-medium">ကောက်ငွေ</th>
-                    <th className="py-2 pr-2 text-right font-medium">ကြွေးကောက်ငွေ</th>
+                    <th className="py-2 pr-2 text-right font-medium">ပို့ချိန် ငွေသား</th>
+                    <th className="py-2 pr-2 text-right font-medium">ကြွေးကောက် (ငွေသား)</th>
+                    <th className="py-2 pr-2 text-right font-medium">ကြွေးကောက် (ဒစ်ဂျစ်တယ်)</th>
                     <th className="py-2 text-right font-medium">စုစုပေါင်း</th>
                   </tr>
                 </thead>
@@ -946,7 +1013,10 @@ export default function ReportsPage() {
                       <td className="py-2 pr-2 text-right tabular-nums">{r.bottles}</td>
                       <td className="py-2 pr-2 text-right tabular-nums">{formatMMK(r.cash)}</td>
                       <td className="py-2 pr-2 text-right tabular-nums">
-                        {formatMMK(r.debtCollected)}
+                        {formatMMK(r.debtCash ?? r.debtCollected)}
+                      </td>
+                      <td className="py-2 pr-2 text-right tabular-nums text-stone-500 dark:text-neutral-400">
+                        {formatMMK(r.debtDigital ?? 0)}
                       </td>
                       <td className="py-2 text-right font-semibold tabular-nums">
                         {formatMMK(r.total)}
@@ -955,7 +1025,7 @@ export default function ReportsPage() {
                   ))}
                   {employeePerf.length === 0 && (
                     <tr>
-                      <td colSpan={5} className="py-2 text-stone-500 dark:text-neutral-400">
+                      <td colSpan={6} className="py-2 text-stone-500 dark:text-neutral-400">
                         မှတ်တမ်း မရှိပါ
                       </td>
                     </tr>
@@ -967,7 +1037,12 @@ export default function ReportsPage() {
 
           <Card className="space-y-3 print:hidden">
             <CardTitle>ကြွေးပယ်ဖျက် မှတ်တမ်းသစ်</CardTitle>
-            <div className="grid gap-2.5 md:grid-cols-3">
+            {todayMonthLocked && (
+              <Banner tone="red">
+                {toYearMonth(today)} လ ပိတ်ထားပြီးသားပါ — စာရင်း သွင်း/ပြင်/ဖျက် လို့ မရပါ
+              </Banner>
+            )}
+            <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
               <Field label="ကိုယ်စားလှယ်">
                 <select
                   value={woAgentId}
@@ -975,44 +1050,102 @@ export default function ReportsPage() {
                     setWoAgentId(e.target.value)
                     setWoMsg(null)
                     setWoOk(null)
+                    resetWoConfirm()
                   }}
                   className={inputCls}
                 >
                   <option value="">ရွေးပါ</option>
-                  {agents
-                    .filter((a) => a.active && !a.closed_at)
-                    .map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name}
-                      </option>
-                    ))}
+                  {eligibleWriteOffAgents.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name}
+                      {!a.active ? ' (နားထားသည်)' : ''}
+                    </option>
+                  ))}
                 </select>
               </Field>
               <Field label="ပမာဏ (ကျပ်)">
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  value={formatMoneyInput(woAmount)}
-                  onChange={(e) => setWoAmount(parseMoneyDigits(e.target.value))}
+                <MoneyInput
+                  value={woAmount}
+                  onValueChange={(digits) => {
+                    setWoAmount(digits)
+                    setWoMsg(null)
+                    resetWoConfirm()
+                  }}
                   className={inputCls}
                 />
               </Field>
-              <Field label="အကြောင်းရင်း">
+              <Field label="အကြောင်းရင်း (အနည်းဆုံး ၂ လုံး)">
                 <input
                   type="text"
                   value={woNote}
-                  onChange={(e) => setWoNote(e.target.value)}
+                  onChange={(e) => {
+                    setWoNote(e.target.value)
+                    setWoMsg(null)
+                    resetWoConfirm()
+                  }}
+                  placeholder="ပယ်ဖျက်ရသည့် အကြောင်းရင်း"
                   className={inputCls}
                 />
               </Field>
             </div>
-            {woMsg && <p className="text-sm text-red-600">{woMsg}</p>}
-            {woOk && (
-              <p className="text-sm font-medium text-brand-700 dark:text-brand-400">{woOk}</p>
+            {selectedWoAgent && selectedWoDebt !== null && (
+              <p className="text-sm text-stone-600 tabular-nums dark:text-neutral-300">
+                လက်ရှိ ကြွေးကျန်:{' '}
+                <span className={selectedWoDebt > 0 ? 'font-bold text-red-600 dark:text-red-400' : 'font-semibold'}>
+                  {selectedWoDebt > 0 ? formatMMK(selectedWoDebt) : 'ကြွေးကျန် မရှိပါ'}
+                </span>
+              </p>
             )}
-            <PrimaryButton onClick={onAddWriteOff} disabled={woBusy} className="w-full md:w-auto">
-              {woBusy ? 'သိမ်းနေပါတယ်…' : 'သိမ်းရန်'}
-            </PrimaryButton>
+            {woMsg && (
+              <p className="text-sm text-red-600" role="alert">
+                {woMsg}
+              </p>
+            )}
+            {woOk && <Banner tone="brand">{woOk}</Banner>}
+            {!woConfirming ? (
+              <PrimaryButton
+                onClick={onStartWriteOffConfirm}
+                disabled={woBusy || todayMonthLocked}
+                className="w-full md:w-auto"
+              >
+                သိမ်းရန်
+              </PrimaryButton>
+            ) : (
+              selectedWoAgent && (
+                <div className="space-y-2 rounded-2xl border-2 border-red-400 bg-red-50/70 p-4 text-sm dark:border-red-800 dark:bg-red-950/30">
+                  <div className="text-base font-bold text-red-800 dark:text-red-200">
+                    ကြွေးပယ်ဖျက် အတည်ပြုပါ
+                  </div>
+                  <p className="leading-relaxed">
+                    <span className="font-semibold">{selectedWoAgent.name}</span> ၏ ကြွေးကျန်ထဲမှ{' '}
+                    <span className="font-bold tabular-nums">{formatMMK(woAmountNum)}</span> ကို
+                    ပယ်ဖျက်ပါမည် (အကြောင်းရင်း: {woNote.trim()})။
+                  </p>
+                  {selectedWoDebt !== null && (
+                    <p className="font-semibold tabular-nums">
+                      ကြွေးကျန် ပြောင်းလဲမှု: {formatMMK(selectedWoDebt)} →{' '}
+                      {formatMMK(Math.max(0, selectedWoDebt - woAmountNum))}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <PrimaryButton
+                      onClick={() => void onConfirmWriteOff()}
+                      disabled={woBusy}
+                      className="flex-1 sm:flex-none"
+                    >
+                      {woBusy ? 'သိမ်းနေပါတယ်…' : 'အတည်ပြုမည်'}
+                    </PrimaryButton>
+                    <SecondaryButton
+                      onClick={resetWoConfirm}
+                      disabled={woBusy}
+                      className="flex-1 sm:flex-none"
+                    >
+                      ပြန်ပြင်မည်
+                    </SecondaryButton>
+                  </div>
+                </div>
+              )
+            )}
           </Card>
 
           <Card className="space-y-3">
@@ -1076,6 +1209,7 @@ export default function ReportsPage() {
                 ([6, 12, 24] as const).map((c) => (
                   <button
                     key={c}
+                    type="button"
                     onClick={() => setTrendCount(c)}
                     className={`inline-flex min-h-[44px] items-center rounded-full px-3.5 text-sm font-semibold ${
                       trendCount === c
@@ -1087,91 +1221,111 @@ export default function ReportsPage() {
                   </button>
                 ))}
             </div>
-            {!trendYear && (
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                <StatCard
-                  label="ယခုလ ကျသင့်ငွေ"
-                  value={formatMMK(currentTrendMonth?.sales ?? 0)}
-                />
-                <StatCard
-                  label="ယခုလ အမြတ်"
-                  value={formatMMK(currentTrendMonth?.profit ?? 0)}
-                  sub={
-                    momProfit === null ? (
-                      '—'
-                    ) : momProfit >= 0 ? (
-                      <span className="font-medium text-green-600 dark:text-green-400">
-                        ▲ {momProfit.toFixed(1)}% ပြီးခဲ့သည့်လထက်
-                      </span>
-                    ) : (
-                      <span className="font-medium text-red-600 dark:text-red-400">
-                        ▼ {Math.abs(momProfit).toFixed(1)}% ပြီးခဲ့သည့်လထက်
-                      </span>
-                    )
-                  }
-                />
-                <StatCard
-                  label="အမြတ်အများဆုံးလ"
-                  value={
-                    bestTrendMonth
-                      ? `${bestTrendMonth.month.slice(2, 4)}/${bestTrendMonth.month.slice(5, 7)} · ${bestTrendMonth.profit.toLocaleString('en-US')}`
-                      : '—'
-                  }
-                />
-              </div>
+            {trendYear && yearTrendErr && (
+              <Banner tone="red">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span>{yearTrendErr}</span>
+                  <SecondaryButton
+                    size="sm"
+                    onClick={() => setYearTrendReload((n) => n + 1)}
+                    disabled={yearTrendLoading}
+                  >
+                    ထပ်မံ ကြိုးစားမည်
+                  </SecondaryButton>
+                </div>
+              </Banner>
             )}
-            <Suspense
-              fallback={
-                <div className="h-[300px] animate-pulse rounded-lg bg-stone-100 dark:bg-neutral-800/60" />
-              }
-            >
-              <MonthlyTrendChart
-                rows={displayTrend.map((t) => ({
-                  label: `${t.month.slice(2, 4)}/${t.month.slice(5, 7)}`,
-                  month: t.month,
-                  sales: t.sales,
-                  costs: t.costs,
-                  profit: t.profit,
-                }))}
-              />
-            </Suspense>
-            <p className="text-xs text-stone-500 dark:text-neutral-400">
-              ကုန်ကျငွေ = ကုန်ကျစရိတ် + လစာ/Bonus + ပယ်ဖျက်ငွေ။
-              {!trendYear && ' နောက်ဆုံးလ = "ထိ" ရက်စွဲ ပါဝင်သည်လ။'}
-            </p>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-stone-200 text-left text-stone-500 dark:border-neutral-800 dark:text-neutral-400">
-                    <th className="py-2 pr-2 font-medium">လ</th>
-                    <th className="py-2 pr-2 text-right font-medium">ကျသင့်ငွေ</th>
-                    <th className="py-2 pr-2 text-right font-medium">ကုန်ကျစရိတ်</th>
-                    <th className="py-2 text-right font-medium">အမြတ်</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {displayTrend.map((t) => (
-                    <tr key={t.month} className="border-b border-stone-100 last:border-0 dark:border-neutral-800/70">
-                      <td className="py-2 pr-2">{t.month}</td>
-                      <td className="py-2 pr-2 text-right tabular-nums">{formatMMK(t.sales)}</td>
-                      <td className="py-2 pr-2 text-right tabular-nums">{formatMMK(t.costs)}</td>
-                      <td
-                        className={`py-2 text-right font-medium tabular-nums ${
-                          t.profit < 0 ? 'text-red-600 dark:text-red-400' : ''
-                        }`}
-                      >
-                        {formatMMK(t.profit)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            {trendYear && yearTrendLoading ? (
+              <LoadingState />
+            ) : trendYear && yearTrendErr ? null : (
+              <>
+                {!trendYear && (
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                    <StatCard
+                      label="ယခုလ ကျသင့်ငွေ"
+                      value={formatMMK(currentTrendMonth?.sales ?? 0)}
+                    />
+                    <StatCard
+                      label="ယခုလ အမြတ်"
+                      value={formatMMK(currentTrendMonth?.profit ?? 0)}
+                      sub={
+                        momProfit === null ? (
+                          '—'
+                        ) : momProfit >= 0 ? (
+                          <span className="font-medium text-green-600 dark:text-green-400">
+                            ▲ {momProfit.toFixed(1)}% ပြီးခဲ့သည့်လထက်
+                          </span>
+                        ) : (
+                          <span className="font-medium text-red-600 dark:text-red-400">
+                            ▼ {Math.abs(momProfit).toFixed(1)}% ပြီးခဲ့သည့်လထက်
+                          </span>
+                        )
+                      }
+                    />
+                    <StatCard
+                      label="အမြတ်အများဆုံးလ"
+                      value={
+                        bestTrendMonth
+                          ? `${bestTrendMonth.month.slice(2, 4)}/${bestTrendMonth.month.slice(5, 7)} · ${bestTrendMonth.profit.toLocaleString('en-US')}`
+                          : '—'
+                      }
+                    />
+                  </div>
+                )}
+                <Suspense
+                  fallback={
+                    <div className="h-[300px] animate-pulse rounded-lg bg-stone-100 dark:bg-neutral-800/60" />
+                  }
+                >
+                  <MonthlyTrendChart
+                    rows={displayTrend.map((t) => ({
+                      label: `${t.month.slice(2, 4)}/${t.month.slice(5, 7)}`,
+                      month: t.month,
+                      sales: t.sales,
+                      costs: t.costs,
+                      profit: t.profit,
+                    }))}
+                  />
+                </Suspense>
+                <p className="text-xs text-stone-500 dark:text-neutral-400">
+                  ဝင်ငွေ = ကျသင့်ငွေ + ပျက်စီးကြေး + ဗူးမအပ်၍ ရငွေ · ကုန်ကျငွေ = ကုန်ကျစရိတ် + လစာ/Bonus + ပယ်ဖျက်ငွေ။
+                  {!trendYear && ' နောက်ဆုံးလ = "ထိ" ရက်စွဲ ပါဝင်သည့်လ။'}
+                </p>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-stone-200 text-left text-stone-500 dark:border-neutral-800 dark:text-neutral-400">
+                        <th className="py-2 pr-2 font-medium">လ</th>
+                        <th className="py-2 pr-2 text-right font-medium">ကျသင့်ငွေ</th>
+                        <th className="py-2 pr-2 text-right font-medium">ကုန်ကျစရိတ်</th>
+                        <th className="py-2 text-right font-medium">အမြတ်</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {displayTrend.map((t) => (
+                        <tr key={t.month} className="border-b border-stone-100 last:border-0 dark:border-neutral-800/70">
+                          <td className="py-2 pr-2">{t.month}</td>
+                          <td className="py-2 pr-2 text-right tabular-nums">{formatMMK(t.sales)}</td>
+                          <td className="py-2 pr-2 text-right tabular-nums">{formatMMK(t.costs)}</td>
+                          <td
+                            className={`py-2 text-right font-medium tabular-nums ${
+                              t.profit < 0 ? 'text-red-600 dark:text-red-400' : ''
+                            }`}
+                          >
+                            {formatMMK(t.profit)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
           </Card>
         </>
       )}
 
-      {isOM && <MonthLockCard className="print:hidden" />}
+      {isOM && <MonthLockCard className="print:hidden" onChanged={() => void load()} />}
     </div>
   )
 }
