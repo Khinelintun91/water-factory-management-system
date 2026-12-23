@@ -160,7 +160,8 @@ const EXPENSE_COLS = 'id, expense_date, category_id, title, amount, notes, creat
 const HANDOVER_COLS = 'id, handover_date, employee_id, expected, received, received_by, note, created_at'
 
 async function categoryNames(): Promise<Map<string, string>> {
-  const { data } = await supabase.from('expense_categories').select('id, name')
+  const { data, error } = await supabase.from('expense_categories').select('id, name')
+  if (error) throw new Error(`expense_categories: ${error.message}`)
   return new Map(((data ?? []) as { id: string; name: string }[]).map((c) => [c.id, c.name]))
 }
 
@@ -409,7 +410,8 @@ export async function monthlyBackupSheets(month: string): Promise<BackupSheet[]>
       name: 'ကုန်ကျစရိတ်',
       rows: expenses.map((r) => ({
         ရက်စွဲ: r.expense_date,
-        အမျိုးအစား: (r.category_id ? cats.get(r.category_id) : undefined) ?? r.title,
+        အမျိုးအစား: (r.category_id ? cats.get(r.category_id) : undefined) ?? '',
+        ခေါင်းစဉ်: r.title,
         ငွေ: Number(r.amount),
         ထည့်သူ: who(r.created_by),
         မှတ်ချက်: r.notes ?? '',

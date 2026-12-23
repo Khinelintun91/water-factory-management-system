@@ -46,6 +46,11 @@ const BURMESE_BODY_CODES = [
   'invalid_employee',
   'invalid_employee_role',
   'invalid_date',
+  'invalid_title',
+  'category_required',
+  'invalid_category',
+  'auto_category_reserved',
+  'reserved_category_immutable',
 ] as const
 
 function rawMessage(err: unknown): string {
@@ -228,6 +233,10 @@ export function friendlyError(err: unknown): string {
     return 'ပမာဏ မှန်ကန်စွာ ထည့်ပါ'
   if (msg.includes('expenses_amount_positive'))
     return 'ပမာဏ 0 ထက် ကြီးရပါမယ်'
+  if (msg.includes('expenses_title_nonblank'))
+    return 'အကြောင်းအရာ ထည့်ပါ'
+  if (msg.includes('expense_categories_name_nonblank'))
+    return 'အမျိုးအစား အမည် ထည့်ပါ'
   if (msg.includes('agent_payments_method_check'))
     return 'ငွေပေးချေမှု နည်းလမ်း မမှန်ပါ — ငွေသား / KBZPay / WavePay / ဘဏ် ရွေးပါ'
   if (msg.includes('invalid_receiver'))
@@ -244,7 +253,8 @@ export function friendlyError(err: unknown): string {
     msg.includes('agent_not_found') ||
     msg.includes('user_not_found') ||
     msg.includes('entry_not_found') ||
-    msg.includes('payment_not_found')
+    msg.includes('payment_not_found') ||
+    msg.includes('expense_not_found')
   )
     return NOT_FOUND
 
