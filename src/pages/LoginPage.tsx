@@ -53,7 +53,7 @@ export default function LoginPage({ factoryName }: { factoryName: string }) {
         <span className="brand-gradient flex h-16 w-16 items-center justify-center rounded-3xl text-white shadow-pop shadow-sky-500/35 ring-4 ring-white/60 dark:ring-sky-300/15">
           <DropIcon className="h-8 w-8" />
         </span>
-        <h1 className="mt-4 text-2xl font-bold tracking-tight text-[#0c2338] dark:text-sky-50">
+        <h1 className="mt-4 text-2xl font-bold text-[#0c2338] dark:text-sky-50">
           {shownName}
         </h1>
         <p className="mt-1 text-sm text-slate-600 dark:text-sky-200/80">

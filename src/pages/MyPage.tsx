@@ -499,7 +499,7 @@ export default function MyPage() {
                         </span>
                       </div>
                       {rec && (
-                        <div className="mt-0.5 text-stone-500 dark:text-neutral-400">
+                        <div className="mt-1 text-stone-500 dark:text-neutral-400">
                           လက်ခံသူ: {rec}
                         </div>
                       )}
@@ -522,7 +522,7 @@ export default function MyPage() {
                       {r.entry_date} · ပို့ {r.delivered_qty} · ပြန် {r.returned_qty} ·{' '}
                       {formatMMK(r.amount)}
                     </div>
-                    <div className="mt-0.5 text-stone-500 dark:text-neutral-400">
+                    <div className="mt-1 text-stone-500 dark:text-neutral-400">
                       ပေးချေပြီး {formatMMK(r.amount_collected)} · ကျန်ပေးရန်{' '}
                       <span
                         className={
@@ -598,7 +598,7 @@ export default function MyPage() {
                     {r.charge_date} · {r.item_name} × {r.qty.toLocaleString('en-US')} ·{' '}
                     {formatMMK(r.total)}
                   </div>
-                  <div className="mt-0.5 text-stone-500 dark:text-neutral-400">
+                  <div className="mt-1 text-stone-500 dark:text-neutral-400">
                     တစ်ခုဈေး {formatMMK(r.unit_price)}
                     {r.destroys_bottle ? ' · ဗူးစာရင်းလျှော့ပြီး' : ''}
                     {r.note ? ` · ${r.note}` : ''}

@@ -121,7 +121,7 @@ export const NAV_ITEMS: NavItemDef[] = [
   {
     to: '/agents',
     label: 'ကိုယ်စားလှယ်များ',
-    tabLabel: 'ကိုယ်စားလှယ်',
+    tabLabel: 'ဆိုင်',
     group: 'bottles',
     roles: ['owner', 'manager', 'staff'],
     badgeCls: 'bg-blue-100/90 text-blue-700 dark:bg-blue-900/55 dark:text-blue-300',

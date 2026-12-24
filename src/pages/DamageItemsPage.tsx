@@ -161,7 +161,7 @@ export default function DamageItemsPage() {
               <span className="block font-medium">
                 ဗူးတစ်လုံးလုံး ပျက်စီး/ပျောက် (စာရင်းလျှော့မည်)
               </span>
-              <span className="mt-0.5 block text-xs text-stone-500 dark:text-neutral-400">
+              <span className="mt-1 block text-xs text-stone-500 dark:text-neutral-400">
                 အဖုံး/ရေတပ်ခေါင်း စသော အပိုပစ္စည်းများအတွက် မရွေးပါနှင့် (ငွေသာ မှတ်မည်)။ ရွေးထားပါက စက်ရုံဗူးစုစုပေါင်းနှင့် ကိုယ်စားလှယ်လက်ကျန်ကို အလိုအလျောက် လျှော့ပါမည်။
               </span>
             </span>
@@ -214,7 +214,7 @@ export default function DamageItemsPage() {
                         <span className="block font-medium">
                           ဗူးတစ်လုံးလုံး ပျက်စီး/ပျောက် (စာရင်းလျှော့မည်)
                         </span>
-                        <span className="mt-0.5 block text-xs text-stone-500 dark:text-neutral-400">
+                        <span className="mt-1 block text-xs text-stone-500 dark:text-neutral-400">
                           အဖုံး/ရေတပ်ခေါင်း = ငွေသာ · ပြောင်းလဲမှုသည် နောက်ထပ်ထည့်မည့် မှတ်တမ်းများအတွက်သာ သက်ရောက်ပါမည်
                         </span>
                       </span>
@@ -235,7 +235,7 @@ export default function DamageItemsPage() {
                       <span className={it.active ? 'text-xs text-brand-700 dark:text-brand-300' : 'text-xs text-red-500'}>
                         {it.active ? 'သုံးနေဆဲ' : 'ပိတ်ထားသည်'}
                       </span>
-                      <span className="mt-0.5 block tabular-nums opacity-75">{formatMMK(it.unit_price)}</span>
+                      <span className="mt-1 block tabular-nums opacity-75">{formatMMK(it.unit_price)}</span>
                       <span
                         className={
                           it.destroys_bottle

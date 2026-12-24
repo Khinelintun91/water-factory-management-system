@@ -1873,4 +1873,5 @@ export const EN: Record<string, string> = {
   "စစ်ဆေးမှု": "Quality",
   "အကောင့်": "Account",
   "ပိတ်ထားသော လ": "Locked months",
+  "ဆိုင်": "Agents",
 };

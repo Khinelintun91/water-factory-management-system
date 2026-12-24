@@ -53,6 +53,15 @@
   --shadow-pill:
     0 8px 30px -8px rgb(12 35 56 / 0.22),
     0 2px 8px -2px rgb(2 132 199 / 0.16);
+
+  /* Myanmar-safe default line-heights (Noto Sans Myanmar ascenders/descenders
+     clip or collide at Latin 1.25–1.50 defaults). */
+  --text-xs--line-height: 1.85;
+  --text-sm--line-height: 1.8;
+  --text-base--line-height: 1.75;
+  --text-lg--line-height: 1.65;
+  --text-xl--line-height: 1.6;
+  --text-2xl--line-height: 1.5;
 }
 
 :root {
@@ -82,6 +91,8 @@
 @layer base {
   body {
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Myanmar", sans-serif;
+    line-height: 1.75;
+    letter-spacing: 0;
     color: #0c2338;
     background-color: #f8fafc;
     background-image:
@@ -219,22 +230,29 @@
   }
 }
 
+/* Prevent overflow:hidden truncation from slicing tall Burmese ascenders/descenders. */
+.truncate,
+.mm-truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.9;
+  padding-block: 1px;
+}
+
 /* Phone floating pill dock tab labels.
    Noto Sans Myanmar's ascender+descender needs generous line-height so
-   stacked marks never clip. With concise 1-word labels on a 5-item pill
-   dock, 11px stays sharp in sunlight while overflow: visible keeps every
-   Myanmar diacritic intact. */
+   stacked marks never clip. Concise 1-word labels stay on a single clean
+   line across 5 columns on a 360px phone. */
 .phone-nav-label {
   display: block;
   width: 100%;
   max-width: 100%;
   padding-inline: 1px;
   font-size: 11px;
-  line-height: 1.85;
+  line-height: 2.05;
+  white-space: nowrap;
   overflow: visible;
-  overflow-wrap: anywhere;
-  word-break: normal;
-  text-wrap: balance;
 }
 
 /* Respect reduced motion globally (the Home number tween also checks). */

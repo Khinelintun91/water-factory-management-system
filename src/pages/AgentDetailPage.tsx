@@ -1145,7 +1145,7 @@ export default function AgentDetailPage() {
                   {r.notes ? ` · ${r.notes}` : ''}
                 </div>
                 {split && split.total > 0 && (
-                  <div className="mt-0.5 text-xs text-stone-500 dark:text-neutral-400">
+                  <div className="mt-1 text-xs text-stone-500 dark:text-neutral-400">
                     ဒီနေ့ {formatMMK(entryCash)}
                     {split.oldDebt > 0 ? ` · ကြွေးဟောင်း ${formatMMK(split.oldDebt)}` : ''}
                     {split.advance > 0 ? ` · ပိုပေးထားငွေ ${formatMMK(split.advance)}` : ''}
@@ -1650,7 +1650,7 @@ export default function AgentDetailPage() {
                     </span>
                   </div>
                   {summary.changes.length > 0 && (
-                    <div className="mt-0.5 text-xs text-stone-500 dark:text-neutral-400">
+                    <div className="mt-1 text-xs text-stone-500 dark:text-neutral-400">
                       {summary.changes.join(' · ')}
                     </div>
                   )}

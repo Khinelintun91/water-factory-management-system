@@ -420,7 +420,7 @@ export default function InventoryPage() {
             ? `စာရင်းလျှော့ရန် အတည်ပြုပါ (${fmtSignedQty(count.diff)})`
             : `စာရင်းညှိရန် အတည်ပြုပါ (${fmtSignedQty(count.diff)})`}
         </p>
-        <div className="space-y-0.5 text-stone-700 dark:text-neutral-200">
+        <div className="space-y-1.5 text-stone-700 dark:text-neutral-200">
           <div>
             အမျိုးအစား:{' '}
             <strong>
@@ -678,7 +678,7 @@ export default function InventoryPage() {
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <CardTitle>စက်ရုံထဲ အပြည့် / ဗူးခွံ (နောက်ဆုံး ရေတွက်ချက်)</CardTitle>
-                <p className="mt-0.5 text-xs text-stone-500 dark:text-neutral-400">
+                <p className="mt-1 text-xs text-stone-500 dark:text-neutral-400">
                   {summary.last_count_at
                     ? `နောက်ဆုံးရေတွက်ချိန်: ${fmtDateTime12(summary.last_count_at)}`
                     : 'မရေတွက်ရသေးပါ'}
@@ -702,13 +702,13 @@ export default function InventoryPage() {
             <div className="mt-3 grid grid-cols-2 gap-2.5">
               <div className="rounded-xl border border-stone-200/80 bg-stone-50/70 p-3 dark:border-neutral-800 dark:bg-neutral-900/60">
                 <div className="text-xs text-stone-500 dark:text-neutral-400">အပြည့်</div>
-                <div className="mt-0.5 text-xl font-bold tabular-nums">
+                <div className="mt-1 text-xl font-bold tabular-nums">
                   {summary.last_count_filled !== null ? fmtQty(summary.last_count_filled) : '—'}
                 </div>
               </div>
               <div className="rounded-xl border border-stone-200/80 bg-stone-50/70 p-3 dark:border-neutral-800 dark:bg-neutral-900/60">
                 <div className="text-xs text-stone-500 dark:text-neutral-400">ဗူးခွံ</div>
-                <div className="mt-0.5 text-xl font-bold tabular-nums">
+                <div className="mt-1 text-xl font-bold tabular-nums">
                   {summary.last_count_empty !== null ? fmtQty(summary.last_count_empty) : '—'}
                 </div>
               </div>
@@ -823,7 +823,7 @@ export default function InventoryPage() {
                   <p className="font-semibold text-amber-900 dark:text-amber-200">
                     ယနေ့ ကိုယ်စားလှယ် ပျက်စီးမှုမှ အလိုအလျောက် လျှော့ပြီးသား (ထပ်မထည့်ပါနှင့်):
                   </p>
-                  <ul className="mt-1 space-y-0.5 text-amber-900/90 dark:text-amber-100/90">
+                  <ul className="mt-1 space-y-1.5 text-amber-900/90 dark:text-amber-100/90">
                     {todayAgentLosses.map((e) => (
                       <li key={e.id}>
                         {e.agent_id ? (agentNames.get(e.agent_id) ?? '—') : '—'} ·{' '}
@@ -914,8 +914,8 @@ export default function InventoryPage() {
                           {fmtSignedQty(ev.qty)}
                         </span>
                       </div>
-                      <div className="mt-0.5 text-stone-600 dark:text-neutral-300">{ev.reason}</div>
-                      <div className="mt-0.5 text-xs text-stone-500 dark:text-neutral-400">
+                      <div className="mt-1 text-stone-600 dark:text-neutral-300">{ev.reason}</div>
+                      <div className="mt-1 text-xs text-stone-500 dark:text-neutral-400">
                         {ev.event_date} · {fmtDateTime12(ev.created_at)}
                       </div>
                       {deletable &&
@@ -976,7 +976,7 @@ export default function InventoryPage() {
                         {bottleCountStatusLabel(c.status, c.diff)}
                       </span>
                     </div>
-                    <div className="mt-0.5 text-xs tabular-nums text-stone-500 dark:text-neutral-400">
+                    <div className="mt-1 text-xs tabular-nums text-stone-500 dark:text-neutral-400">
                       {fmtDateTime12(c.counted_at)} · စာရင်း {fmtQty(c.expected_at_factory)} · ကွာဟချက်{' '}
                       {fmtSignedQty(c.diff)}
                     </div>

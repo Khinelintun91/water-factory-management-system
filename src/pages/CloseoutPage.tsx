@@ -67,7 +67,7 @@ function StepProgress({ steps }: { steps: { num: string; label: string; state: S
               >
                 {s.state === 'done' ? '✓' : s.num}
               </span>
-              <span className={`mt-1.5 text-center text-xs leading-tight ${labelCls(s.state)}`}>
+              <span className={`mt-1.5 text-center text-xs ${labelCls(s.state)}`}>
                 {s.label}
                 {s.state === 'locked' ? ' 🔒' : ''}
               </span>

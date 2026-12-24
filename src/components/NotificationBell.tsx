@@ -286,14 +286,14 @@ export default function NotificationBell() {
       {open && (
         <div className="notif-panel glass-surface-strong absolute right-0 top-full z-30 mt-2 w-80 max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-2xl border shadow-pop">
           <div className="flex items-center justify-between gap-2 border-b border-slate-200/80 px-3.5 py-2.5 dark:border-sky-300/15">
-            <span className="min-w-0 break-words text-sm font-semibold leading-5 text-[#0c2338] dark:text-sky-50">
+            <span className="min-w-0 break-words text-sm font-semibold leading-[1.8] text-[#0c2338] dark:text-sky-50">
               အသိပေးချက်များ
             </span>
             {unread > 0 && (
               <button
                 type="button"
                 onClick={markAllRead}
-                className="min-h-[36px] shrink-0 rounded-lg px-2.5 py-1 text-xs font-semibold text-brand-700 transition hover:bg-brand-50 dark:text-sky-300 dark:hover:bg-sky-900/50"
+                className="min-h-[44px] shrink-0 rounded-lg px-2.5 py-1 text-xs font-semibold text-brand-700 transition hover:bg-brand-50 dark:text-sky-300 dark:hover:bg-sky-900/50"
               >
                 အားလုံး ဖတ်ပြီး
               </button>
@@ -326,7 +326,7 @@ export default function NotificationBell() {
                     </span>
                     <span className="min-w-0 flex-1">
                       <span
-                        className={`block break-words text-sm leading-5 ${
+                        className={`block break-words text-sm leading-[1.8] ${
                           isUnread
                             ? 'font-semibold text-[#0c2338] dark:text-sky-50'
                             : 'text-slate-700 dark:text-sky-100/80'
@@ -334,17 +334,17 @@ export default function NotificationBell() {
                       >
                         {n.title}
                         {n.priority === 'high' && (
-                          <span className="ml-1.5 rounded-md bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-700 dark:bg-red-900/60 dark:text-red-300">
+                          <span className="ml-1.5 rounded-md bg-red-100 px-1.5 py-0.5 text-xs font-bold text-red-700 dark:bg-red-900/60 dark:text-red-300">
                             အရေးကြီး
                           </span>
                         )}
                       </span>
                       {n.body && (
-                        <span className="mt-0.5 block break-words text-xs leading-5 text-slate-600 dark:text-sky-200/70">
+                        <span className="mt-1 block break-words text-xs leading-[1.8] text-slate-600 dark:text-sky-200/70">
                           {n.body}
                         </span>
                       )}
-                      <span className="mt-0.5 block text-[11px] text-slate-500 dark:text-sky-300/60">
+                      <span className="mt-1 block text-xs text-slate-500 dark:text-sky-300/60">
                         {formatWhen(n.created_at)}
                       </span>
                     </span>

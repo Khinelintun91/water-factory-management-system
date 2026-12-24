@@ -129,7 +129,7 @@ describe('Phase 1 phone floating pill dock tabs', () => {
     expect(tabs.map((t) => t.displayTabLabel)).toEqual([
       'ပင်မ',
       'ပို့ဆောင်',
-      'ကိုယ်စားလှယ်',
+      'ဆိုင်',
       'ကြွေး',
     ])
   })
@@ -141,7 +141,7 @@ describe('Phase 1 phone floating pill dock tabs', () => {
     expect(tabs.map((t) => t.displayTabLabel)).toEqual([
       'ပင်မ',
       'ပို့ဆောင်',
-      'ကိုယ်စားလှယ်',
+      'ဆိုင်',
       'ငွေကောက်',
     ])
   })

@@ -479,8 +479,8 @@ export default function AgentsPage() {
 
   const chipCls =
     'rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-600 dark:bg-red-950/40 dark:text-red-400'
-  const miniLabel = 'text-[11px] font-medium text-stone-500 dark:text-neutral-400'
-  const miniValue = 'mt-0.5 text-sm font-bold tabular-nums'
+  const miniLabel = 'text-xs font-medium text-stone-500 dark:text-neutral-400'
+  const miniValue = 'mt-1 text-sm font-bold tabular-nums'
 
   function renderCard(a: AgentRow, idx: number, arr: AgentRow[]) {
     const isOpen = openId === a.id
