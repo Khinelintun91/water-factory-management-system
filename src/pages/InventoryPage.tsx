@@ -36,7 +36,11 @@ import {
   summarizePausedHolding,
   type FleetEventFilter,
 } from '../lib/bottleCount'
-import { parseMonitorRows, summarizeMonitorCounts } from '../lib/agentMonitor'
+import {
+  parseMonitorRows,
+  summarizeMonitorCounts,
+  summarizeSilenceAlerts,
+} from '../lib/agentMonitor'
 import {
   fmtDateTime12,
   isTodayYangon,
@@ -105,9 +109,14 @@ export default function InventoryPage() {
   const [counts, setCounts] = useState<BottleCount[]>([])
   const [agentNames, setAgentNames] = useState<Map<string, string>>(new Map())
   const [lockedMonths, setLockedMonths] = useState<Set<string>>(new Set())
-  const [monitorCounts, setMonitorCounts] = useState<{ red: number; yellow: number }>({
+  const [monitorCounts, setMonitorCounts] = useState<{
+    red: number
+    yellow: number
+    urgentSilence: number
+  }>({
     red: 0,
     yellow: 0,
+    urgentSilence: 0,
   })
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -234,8 +243,14 @@ export default function InventoryPage() {
         warnings.push('ကိုယ်စားလှယ် အမည်စာရင်း')
       }
       if (!monRes.error) {
-        const mc = summarizeMonitorCounts(parseMonitorRows(monRes.data))
-        setMonitorCounts({ red: mc.red, yellow: mc.yellow })
+        const parsedMon = parseMonitorRows(monRes.data)
+        const mc = summarizeMonitorCounts(parsedMon)
+        const sil = summarizeSilenceAlerts(parsedMon)
+        setMonitorCounts({
+          red: mc.red,
+          yellow: mc.yellow,
+          urgentSilence: sil.urgent.length,
+        })
       } else {
         warnings.push('ကိုယ်စားလှယ် စောင့်ကြည့်မှု')
       }
@@ -1098,7 +1113,7 @@ export default function InventoryPage() {
             />
           </div>
 
-          {/* Compact Agent Monitor bridge row (pills shown only when red + yellow > 0) */}
+          {/* Compact Agent Monitor bridge row (pills shown when red, yellow, or urgentSilence > 0) */}
           <Link
             to="/agent-monitor"
             className="glass-surface flex min-h-[48px] flex-wrap items-center justify-between gap-2 rounded-2xl px-4 py-3 text-sm font-medium text-sky-700 transition hover:bg-white/85 active:scale-[0.99] dark:text-sky-300 dark:hover:bg-slate-800/75"
@@ -1109,9 +1124,20 @@ export default function InventoryPage() {
               </span>
               <span>ကိုယ်စားလှယ် ဗူးစောင့်ကြည့်ရန်</span>
             </span>
-            <span className="inline-flex items-center gap-2">
-              {monitorCounts.red + monitorCounts.yellow > 0 && (
-                <span className="flex items-center gap-1.5 text-xs font-semibold tabular-nums">
+            <span className="inline-flex flex-wrap items-center gap-2">
+              {monitorCounts.red + monitorCounts.yellow + monitorCounts.urgentSilence > 0 && (
+                <span className="flex flex-wrap items-center gap-1.5 text-xs font-semibold tabular-nums">
+                  {monitorCounts.urgentSilence > 0 && (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-red-400/80 bg-red-100/90 px-2.5 py-0.5 text-red-900 dark:border-red-500/50 dark:bg-red-950/70 dark:text-red-200">
+                      <AlertTriangle
+                        className="h-3.5 w-3.5 shrink-0"
+                        strokeWidth={ICON_STROKE}
+                        aria-hidden="true"
+                      />
+                      <span>အရေးပေါ်တိတ်ဆိတ်</span>
+                      <span>{monitorCounts.urgentSilence}</span>
+                    </span>
+                  )}
                   <span className="inline-flex items-center gap-1 rounded-full bg-red-100 px-2.5 py-0.5 text-red-800 dark:bg-red-950/60 dark:text-red-200">
                     <span className="h-2 w-2 rounded-full bg-red-500" />
                     {monitorCounts.red}
