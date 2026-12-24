@@ -1,4 +1,4 @@
-import type { BottleCountStatus, FleetEventKind, PausedHoldingAgent } from './types'
+import type { BottleCountStatus, FleetEvent, FleetEventKind, PausedHoldingAgent } from './types'
 
 /**
  * Pure blind-count and display helpers for the Bottle Stock system (migration 0053).
@@ -146,3 +146,81 @@ export function canDeleteFleetEventKind(kind: FleetEventKind): boolean {
     kind === 'count_surplus'
   )
 }
+
+/**
+ * Determine whether a fleet_events row occurred BEFORE the Day-1 opening event.
+ * Uses the monotonic `seq` column added in migration 0069 (falling back to
+ * `created_at` comparison if `seq` is absent). Pre-opening rows are excluded
+ * from `fleet_total` because Day-1 physical count already reflects them.
+ */
+export function isPreOpeningFleetEvent(
+  ev: Pick<FleetEvent, 'kind' | 'seq' | 'created_at'>,
+  opening: Pick<FleetEvent, 'seq' | 'created_at'> | null | undefined,
+): boolean {
+  if (!opening || ev.kind === 'opening') return false
+  if (typeof ev.seq === 'number' && typeof opening.seq === 'number') {
+    return ev.seq < opening.seq
+  }
+  const evTs = Date.parse(ev.created_at)
+  const openTs = Date.parse(opening.created_at)
+  if (!Number.isFinite(evTs) || !Number.isFinite(openTs)) return false
+  return evTs < openTs
+}
+
+export interface FleetEventImpactPreview {
+  signedQty: number
+  nextFleetTotal: number
+  nextAtFactory: number
+  exceedsFactoryStock: boolean
+}
+
+/**
+ * Preview before→after fleet & factory stock impact for a manual purchase or
+ * factory_loss event (shown inside the 2-step confirmation panel).
+ */
+export function previewFleetEventImpact(
+  kind: 'purchase' | 'factory_loss',
+  qty: number,
+  fleetTotal: number,
+  atFactory: number,
+): FleetEventImpactPreview {
+  const signedQty = kind === 'factory_loss' ? -qty : qty
+  return {
+    signedQty,
+    nextFleetTotal: fleetTotal + signedQty,
+    nextAtFactory: atFactory + signedQty,
+    exceedsFactoryStock: kind === 'factory_loss' && qty > atFactory,
+  }
+}
+
+export type FleetEventFilter =
+  | 'all'
+  | 'purchase'
+  | 'factory_loss'
+  | 'agent_damage_loss'
+  | 'count_adjust'
+
+/** Filter fleet_events history by category pill on InventoryPage. */
+export function filterFleetEvents<T extends Pick<FleetEvent, 'kind'>>(
+  events: readonly T[],
+  filter: FleetEventFilter,
+): T[] {
+  if (filter === 'all') return [...events]
+  if (filter === 'purchase') return events.filter((e) => e.kind === 'purchase')
+  if (filter === 'factory_loss') return events.filter((e) => e.kind === 'factory_loss')
+  if (filter === 'agent_damage_loss') {
+    return events.filter(
+      (e) =>
+        e.kind === 'agent_damage_loss' ||
+        e.kind === 'agent_loss_waived' ||
+        e.kind === 'closeout_missing',
+    )
+  }
+  return events.filter(
+    (e) =>
+      e.kind === 'count_writeoff' ||
+      e.kind === 'count_surplus' ||
+      e.kind === 'opening',
+  )
+}
+
