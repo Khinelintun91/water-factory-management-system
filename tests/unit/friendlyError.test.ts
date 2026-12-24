@@ -373,4 +373,31 @@ describe('friendlyError', () => {
       'ရေတွက်မှု ကွာဟချက် ဖြေရှင်းမှုကို ရေတွက်မှု စာမျက်နှာမှသာ လုပ်ဆောင်နိုင်ပါသည်',
     )
   })
+
+  it('translates Fix Pack L Payroll error codes (migration 0070)', () => {
+    expect(
+      friendlyError({
+        message:
+          'payroll_already_paid: ဒီလအတွက် လစာ ပေးပြီးသားဖြစ်၍ အပိုဆု ထည့်/ပြင်/ဖျက် ၍ မရပါ',
+      }),
+    ).toBe('ဒီလအတွက် လစာ ပေးပြီးသားဖြစ်၍ အပိုဆု ထည့်/ပြင်/ဖျက် ၍ မရပါ')
+    expect(
+      friendlyError({
+        message:
+          'advance_has_repayments: ဤကြိုတင်ငွေကို လစာမှ ပြန်ဖြတ်ပြီးသား ရှိနေသဖြင့် ပြင်/ဖျက် ၍ မရပါ',
+      }),
+    ).toBe('ဤကြိုတင်ငွေကို လစာမှ ပြန်ဖြတ်ပြီးသား ရှိနေသဖြင့် ပြင်/ဖျက် ၍ မရပါ')
+    expect(
+      friendlyError({
+        message: 'invalid_installment: လစဉ် ဖြတ်မည့် ပမာဏသည် ကြိုတင်ငွေ ပမာဏထက် မကျော်ရပါ',
+      }),
+    ).toBe('လစဉ် ဖြတ်မည့် ပမာဏသည် ကြိုတင်ငွေ ပမာဏထက် မကျော်ရပါ')
+    expect(
+      friendlyError({
+        message: 'new row for relation "advances" violates check constraint "advances_installment_lte_amount"',
+      }),
+    ).toBe('လစဉ် ဖြတ်မည့် ပမာဏသည် ကြိုတင်ငွေ ပမာဏထက် မကျော်ရပါ')
+    expect(friendlyError({ message: 'bonus_not_found' })).toBe(NOT_FOUND)
+    expect(friendlyError({ message: 'advance_not_found' })).toBe(NOT_FOUND)
+  })
 })
