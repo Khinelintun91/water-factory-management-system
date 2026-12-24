@@ -83,12 +83,16 @@ export function StatCard({
   value,
   sub,
   tone = 'default',
+  icon,
+  iconCls,
   className = '',
 }: {
   label: string
   value: ReactNode
   sub?: ReactNode
   tone?: 'default' | 'brand' | 'danger' | 'amber'
+  icon?: ReactNode
+  iconCls?: string
   className?: string
 }) {
   const valueTone =
@@ -105,9 +109,29 @@ export function StatCard({
       : tone === 'amber'
         ? 'glass-amber rounded-2xl border'
         : cardCls
+  const defaultIconCls =
+    tone === 'brand'
+      ? 'bg-sky-100/90 text-brand-700 dark:bg-sky-900/60 dark:text-sky-300'
+      : tone === 'danger'
+        ? 'bg-red-100/90 text-red-700 dark:bg-red-950/60 dark:text-red-300'
+        : tone === 'amber'
+          ? 'bg-amber-100/90 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+          : 'bg-sky-100/80 text-brand-700 dark:bg-sky-900/50 dark:text-sky-300'
   return (
     <div className={`${surfaceCls} p-3.5 lg:p-4 ${className}`}>
-      <div className="text-xs font-medium text-slate-600 dark:text-sky-200/75">{label}</div>
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0 flex-1 text-xs font-medium text-slate-600 dark:text-sky-200/75">
+          {label}
+        </div>
+        {icon && (
+          <span
+            aria-hidden="true"
+            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${iconCls ?? defaultIconCls}`}
+          >
+            {icon}
+          </span>
+        )}
+      </div>
       <div className={`mt-1 text-lg font-bold tabular-nums lg:text-xl ${valueTone}`}>{value}</div>
       {sub && <div className="mt-1 text-xs text-slate-600 dark:text-sky-200/70">{sub}</div>}
     </div>
