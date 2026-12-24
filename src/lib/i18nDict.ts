@@ -1874,4 +1874,10 @@ export const EN: Record<string, string> = {
   "အကောင့်": "Account",
   "ပိတ်ထားသော လ": "Locked months",
   "ဆိုင်": "Agents",
+
+  // UI/UX Redesign Phase 2A — Home Command Dashboard
+  "ယခင်နေ့": "Previous day",
+  "နောက်နေ့": "Next day",
+  "အမြန်လုပ်ဆောင်ရန်": "Quick actions",
+  "စုစုပေါင်း ရရန်ကျန်ငွေ": "Total receivable",
 };

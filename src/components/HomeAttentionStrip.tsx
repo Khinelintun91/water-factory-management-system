@@ -1,10 +1,40 @@
 import { Link } from 'react-router-dom'
 import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Eye,
+  HandCoins,
+  HardDriveDownload,
+  MessageSquareWarning,
+} from 'lucide-react'
+import {
   evaluateAttentionStripState,
+  type AttentionChip,
   type AttentionSourceError,
   type HomeAttentionCounts,
 } from '../lib/homeAttention'
 import type { BottleStockSummary } from '../lib/types'
+import { ICON_STROKE, WaterBottle20LIcon } from './icons'
+
+function ChipIcon({ id }: { id: AttentionChip['id'] }) {
+  const cls = 'h-4 w-4 shrink-0'
+  switch (id) {
+    case 'unhanded':
+      return <HandCoins className={cls} strokeWidth={ICON_STROKE} aria-hidden="true" />
+    case 'disputes':
+      return <MessageSquareWarning className={cls} strokeWidth={ICON_STROKE} aria-hidden="true" />
+    case 'stock':
+      return <WaterBottle20LIcon className={cls} strokeWidth={ICON_STROKE} />
+    case 'monitor':
+      return <Eye className={cls} strokeWidth={ICON_STROKE} aria-hidden="true" />
+    case 'events':
+      return <AlertTriangle className={cls} strokeWidth={ICON_STROKE} aria-hidden="true" />
+    case 'backup':
+      return <HardDriveDownload className={cls} strokeWidth={ICON_STROKE} aria-hidden="true" />
+  }
+}
 
 /**
  * OM-only Attention Strip rendered at the very top of HomePage (above
@@ -88,16 +118,23 @@ export default function HomeAttentionStrip({
 
   const chipCls = (tone: 'red' | 'amber') =>
     tone === 'red'
-      ? 'inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-red-300 bg-red-50 px-3.5 py-1.5 text-xs font-semibold text-red-800 transition hover:bg-red-100 active:scale-[0.98] dark:border-red-800 dark:bg-red-950/50 dark:text-red-200 dark:hover:bg-red-950/80'
-      : 'inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-3.5 py-1.5 text-xs font-semibold text-amber-900 transition hover:bg-amber-100 active:scale-[0.98] dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200 dark:hover:bg-amber-950/70'
+      ? 'inline-flex min-h-[44px] items-center gap-2 rounded-2xl border border-red-300/90 bg-red-50/85 px-3.5 py-2 text-left text-xs font-semibold text-red-800 shadow-sm transition hover:bg-red-100/90 active:scale-[0.98] dark:border-red-500/40 dark:bg-red-950/60 dark:text-red-200 dark:hover:bg-red-950/85'
+      : 'inline-flex min-h-[44px] items-center gap-2 rounded-2xl border border-amber-300/90 bg-amber-50/85 px-3.5 py-2 text-left text-xs font-semibold text-amber-950 shadow-sm transition hover:bg-amber-100/90 active:scale-[0.98] dark:border-amber-500/35 dark:bg-amber-950/55 dark:text-amber-100 dark:hover:bg-amber-950/80'
 
-  const dotCls = (tone: 'red' | 'amber') =>
-    tone === 'red' ? 'h-2 w-2 shrink-0 rounded-full bg-red-500' : 'h-2 w-2 shrink-0 rounded-full bg-amber-500'
+  const chipBadgeCls = (tone: 'red' | 'amber') =>
+    tone === 'red'
+      ? 'flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-red-100 text-red-700 dark:bg-red-900/70 dark:text-red-200'
+      : 'flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-800 dark:bg-amber-900/70 dark:text-amber-200'
 
   if (state.mode === 'calm') {
     return (
-      <div className="flex items-center gap-2 rounded-2xl border border-stone-200/80 bg-stone-50/80 px-4 py-2.5 text-xs text-stone-600 dark:border-neutral-800 dark:bg-neutral-900/60 dark:text-neutral-300">
-        <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" aria-hidden="true" />
+      <div className="glass-surface flex items-center gap-2.5 rounded-2xl border px-4 py-3 text-xs font-medium text-[#0c2338] dark:text-sky-100">
+        <span
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-emerald-100/90 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300"
+          aria-hidden="true"
+        >
+          <CheckCircle2 className="h-4 w-4" strokeWidth={ICON_STROKE} />
+        </span>
         <span>ဒီနေ့ အရာအားလုံး ပုံမှန်ပါ</span>
       </div>
     )
@@ -108,15 +145,18 @@ export default function HomeAttentionStrip({
       {errors.map((err) => (
         <div
           key={err.id}
-          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50/70 px-3 py-2 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-red-300/80 bg-red-50/85 px-3.5 py-2 text-xs text-red-800 dark:border-red-500/35 dark:bg-red-950/55 dark:text-red-200"
         >
-          <span>
-            {err.label} — {err.detail}
+          <span className="flex min-w-0 items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+            <span className="min-w-0 break-words">
+              {err.label} — {err.detail}
+            </span>
           </span>
           <button
             type="button"
             onClick={retryFor(err.id)}
-            className="shrink-0 font-semibold underline underline-offset-2"
+            className="min-h-[44px] shrink-0 rounded-xl px-2.5 font-semibold underline underline-offset-2 transition hover:bg-red-100/80 dark:hover:bg-red-900/40"
           >
             ပြန်စမ်းပါ
           </button>
@@ -136,10 +176,16 @@ export default function HomeAttentionStrip({
   return (
     <section
       aria-label="အာရုံစိုက်ရန်"
-      className="space-y-2 rounded-2xl border border-amber-200/90 bg-white px-4 py-3 shadow-card dark:border-amber-900/60 dark:bg-neutral-900"
+      className="glass-amber space-y-2.5 rounded-2xl border px-4 py-3.5"
     >
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-bold text-stone-700 dark:text-neutral-200">
+      <div className="flex items-center gap-2">
+        <span
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-amber-200/80 text-amber-900 dark:bg-amber-900/60 dark:text-amber-200"
+          aria-hidden="true"
+        >
+          <AlertTriangle className="h-4 w-4" strokeWidth={ICON_STROKE} />
+        </span>
+        <span className="text-xs font-bold text-[#0c2338] dark:text-amber-100">
           အာရုံစိုက်ရန် ({state.chips.length})
         </span>
       </div>
@@ -154,15 +200,19 @@ export default function HomeAttentionStrip({
               }}
               className={chipCls(c.tone)}
             >
-              <span className={dotCls(c.tone)} aria-hidden="true" />
-              <span>{c.label}</span>
-              <span aria-hidden="true">↓</span>
+              <span className={chipBadgeCls(c.tone)}>
+                <ChipIcon id={c.id} />
+              </span>
+              <span className="min-w-0 break-words">{c.label}</span>
+              <ChevronDown className="h-4 w-4 shrink-0 opacity-70" strokeWidth={ICON_STROKE} aria-hidden="true" />
             </button>
           ) : (
             <Link key={c.id} to={c.to ?? '/'} className={chipCls(c.tone)}>
-              <span className={dotCls(c.tone)} aria-hidden="true" />
-              <span>{c.label}</span>
-              <span aria-hidden="true">→</span>
+              <span className={chipBadgeCls(c.tone)}>
+                <ChipIcon id={c.id} />
+              </span>
+              <span className="min-w-0 break-words">{c.label}</span>
+              <ChevronRight className="h-4 w-4 shrink-0 opacity-70" strokeWidth={ICON_STROKE} aria-hidden="true" />
             </Link>
           ),
         )}

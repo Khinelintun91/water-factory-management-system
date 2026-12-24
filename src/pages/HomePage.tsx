@@ -1,5 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import {
+  AlertTriangle,
+  Banknote,
+  ChevronLeft,
+  ChevronRight,
+  HardDriveDownload,
+  ReceiptText,
+  TrendingUp,
+  Truck,
+  Wallet,
+} from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../lib/supabase'
 import { friendlyError } from '../lib/friendlyError'
@@ -44,7 +55,7 @@ import {
 import { fmtDateTime12 } from '../lib/types'
 import { fetchStaffDirectory, receiverName } from '../lib/staffDirectory'
 import { FACE_TIERS, type FaceTier } from '../lib/cardFace'
-import { NavIcon } from '../components/icons'
+import { ICON_STROKE, NavIcon, WaterBottle20LIcon } from '../components/icons'
 import HomeAttentionStrip from '../components/HomeAttentionStrip'
 import MonthLockCard from '../components/MonthLockCard'
 import {
@@ -56,9 +67,14 @@ import {
   SecondaryButton,
   StatCard,
   btnPrimaryCls,
-  btnSecondaryCls,
   inputCls,
 } from '../components/ui'
+
+function shiftYmd(ymd: string, deltaDays: number): string {
+  const ms = Date.parse(`${ymd}T00:00:00Z`)
+  if (!Number.isFinite(ms)) return ymd
+  return new Date(ms + deltaDays * 86400000).toISOString().slice(0, 10)
+}
 
 function BackupCard({
   last,
@@ -110,7 +126,7 @@ function BackupCard({
         <CardTitle>ဒေတာ Backup</CardTitle>
         {lastStatus === 'error' ? (
           <div
-            className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50/70 px-3 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300"
+            className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-300/80 bg-red-50/85 px-3 py-2 text-sm text-red-700 dark:border-red-500/35 dark:bg-red-950/50 dark:text-red-300"
             role="alert"
           >
             <span>Backup အချိန် ဖတ်လို့မရပါ — {lastError ?? 'ပြန်စမ်းပါ'}</span>
@@ -120,7 +136,7 @@ function BackupCard({
           </div>
         ) : (
           <>
-            <p className="mt-1 text-sm opacity-80">
+            <p className="mt-1 text-sm text-slate-600 dark:text-sky-200/80">
               နောက်ဆုံး backup:{' '}
               {lastStatus === 'loading'
                 ? 'စစ်ဆေးနေပါတယ်…'
@@ -129,20 +145,28 @@ function BackupCard({
                   : 'တစ်ခါမှ မလုပ်ရသေးပါ'}
             </p>
             {overdue && (
-              <p className="mt-1 text-sm font-medium text-amber-700 dark:text-amber-300">
-                ⚠️ Backup လုပ်ရန် ကျန်နေပါတယ် — တစ်ပတ်မှာ တစ်ကြိမ်တော့ လုပ်ပေးပါ
+              <p className="mt-1.5 flex items-start gap-2 rounded-xl border border-amber-300/80 bg-amber-50/90 px-3 py-2 text-sm font-semibold text-amber-900 dark:border-amber-500/35 dark:bg-amber-950/55 dark:text-amber-200">
+                <AlertTriangle
+                  className="mt-1 h-4 w-4 shrink-0"
+                  strokeWidth={ICON_STROKE}
+                  aria-hidden="true"
+                />
+                <span>Backup လုပ်ရန် ကျန်နေပါတယ် — တစ်ပတ်မှာ တစ်ကြိမ်တော့ လုပ်ပေးပါ</span>
               </p>
             )}
           </>
         )}
         <PrimaryButton onClick={onExport} disabled={busy} className="mt-3 w-full">
-          {busy ? 'ထုတ်နေပါတယ်…' : '⬇ Backup ဒေါင်းလုပ်'}
+          <HardDriveDownload className="h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+          <span>{busy ? 'ထုတ်နေပါတယ်…' : 'Backup ဒေါင်းလုပ်'}</span>
         </PrimaryButton>
-        <p className="mt-2 text-xs opacity-70">
+        <p className="mt-2 text-xs text-slate-600 dark:text-sky-200/70">
           မှတ်တမ်း များရင် ထုတ်တာ ၂–၃ မိနစ် ကြာနိုင်ပါတယ် — ပြီးတဲ့ထိ စောင့်ပေးပါ၊ စာမျက်နှာ မပိတ်ပါနဲ့။
         </p>
-        <div className="mt-4 border-t border-stone-200/80 pt-3 dark:border-neutral-800">
-          <p className="text-sm font-medium">လစဉ် မှတ်တမ်း ထုတ်ရန် (စာရင်းကိုင် အတွက်)</p>
+        <div className="mt-4 border-t border-slate-200/80 pt-3 dark:border-sky-300/15">
+          <p className="text-sm font-medium text-[#0c2338] dark:text-sky-50">
+            လစဉ် မှတ်တမ်း ထုတ်ရန် (စာရင်းကိုင် အတွက်)
+          </p>
           <div className="mt-2 flex gap-2">
             <input
               type="month"
@@ -211,13 +235,13 @@ function AnimCount({ value }: { value: number }) {
 function handoverBadgeCls(kind: EmpHandoverStatus['kind']): string {
   switch (kind) {
     case 'match':
-      return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200'
+      return 'bg-emerald-100/90 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200'
     case 'short':
-      return 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300'
+      return 'bg-red-100/90 text-red-700 dark:bg-red-950/60 dark:text-red-300'
     case 'over':
-      return 'bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-200'
+      return 'bg-sky-100/90 text-sky-800 dark:bg-sky-950/60 dark:text-sky-200'
     case 'pending':
-      return 'bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200'
+      return 'bg-amber-100/90 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200'
     default:
       return ''
   }
@@ -233,7 +257,7 @@ function HandoverBadge({ status }: { status: EmpHandoverStatus }) {
         : ''
   return (
     <span
-      className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ${handoverBadgeCls(status.kind)}`}
+      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums ${handoverBadgeCls(status.kind)}`}
     >
       {status.label}
       {detail}
@@ -259,6 +283,47 @@ async function fetchDay<T>(table: string, columns: string, dateCol: string, date
   }
   return out
 }
+
+const OM_QUICK_ACTIONS = [
+  {
+    to: '/entries',
+    label: 'ပို့ဆောင်',
+    gradient: 'from-sky-500 to-cyan-500 shadow-sky-500/25',
+  },
+  {
+    to: '/payments',
+    label: 'ငွေကောက်',
+    gradient: 'from-emerald-500 to-teal-500 shadow-emerald-500/25',
+  },
+  {
+    to: '/expenses',
+    label: 'စရိတ်',
+    gradient: 'from-amber-500 to-orange-500 shadow-amber-500/25',
+  },
+  {
+    to: '/handover',
+    label: 'ငွေလွှဲ',
+    gradient: 'from-indigo-500 to-violet-500 shadow-indigo-500/25',
+  },
+] as const
+
+const STAFF_QUICK_ACTIONS = [
+  {
+    to: '/entries',
+    label: 'ပို့ဆောင်',
+    gradient: 'from-sky-500 to-cyan-500 shadow-sky-500/25',
+  },
+  {
+    to: '/payments',
+    label: 'ငွေကောက်',
+    gradient: 'from-emerald-500 to-teal-500 shadow-emerald-500/25',
+  },
+  {
+    to: '/agents',
+    label: 'ဆိုင်',
+    gradient: 'from-blue-500 to-indigo-500 shadow-blue-500/25',
+  },
+] as const
 
 function Dashboard({
   attention,
@@ -444,6 +509,14 @@ function Dashboard({
     }
   }, [refreshSec])
 
+  function applyDate(raw: string) {
+    const today = todayYangon()
+    setTodayStr((prev) => (prev === today ? prev : today))
+    const next = normalizeDateInput(raw, today)
+    setDate(next.date)
+    setFollowingToday(next.followingToday)
+  }
+
   const figs = summarizeDayTotals(entries, payments)
   const netCash = figs.netCash
   const netCashAfterExpenses = netCash - expenseTotal
@@ -458,11 +531,14 @@ function Dashboard({
   })
 
   const dateInputCls =
-    'min-h-[44px] rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm shadow-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/40 dark:border-neutral-700 dark:bg-neutral-900'
+    'min-h-[44px] min-w-0 flex-1 rounded-xl border border-slate-300/85 bg-white/85 px-2.5 py-2 text-sm font-medium text-[#0c2338] shadow-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/35 dark:border-sky-300/20 dark:bg-slate-900/70 dark:text-sky-50 sm:flex-none'
+
+  const dateStepBtnCls =
+    'flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-300/80 bg-white/80 text-[#0c2338] shadow-sm transition hover:bg-white active:scale-95 disabled:pointer-events-none disabled:opacity-40 dark:border-sky-300/20 dark:bg-slate-900/65 dark:text-sky-100 dark:hover:bg-slate-800/80'
 
   const tileLinkCls =
     'block min-h-[44px] h-full rounded-2xl transition active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500'
-  const interactiveCardCls = 'h-full hover:border-brand-400 dark:hover:border-brand-700'
+  const interactiveCardCls = 'h-full hover:border-brand-400 dark:hover:border-sky-400/50'
 
   const paymentSplitSub =
     figs.payments > 0
@@ -470,34 +546,65 @@ function Dashboard({
       : undefined
 
   const initialLoadFailed = !loading && !hasLoaded && msg !== null
+  const isToday = date === todayStr
+  const quickActions = isOM ? OM_QUICK_ACTIONS : STAFF_QUICK_ACTIONS
 
   return (
     <>
-      <Card>
-        <CardTitle
-          action={
+      {/* Liquid Glass Hero Command Card */}
+      <section className="glass-surface relative overflow-hidden rounded-2xl border p-4 lg:p-5">
+        <span
+          aria-hidden="true"
+          className="brand-gradient pointer-events-none absolute inset-x-0 top-0 h-1 opacity-90"
+        />
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <h2 className="text-base font-semibold text-[#0c2338] dark:text-sky-50">
+            နေ့စဉ် မြင်ကွင်း
+          </h2>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => applyDate(shiftYmd(date, -1))}
+              aria-label="ယခင်နေ့"
+              title="ယခင်နေ့"
+              className={dateStepBtnCls}
+            >
+              <ChevronLeft className="h-5 w-5" strokeWidth={ICON_STROKE} aria-hidden="true" />
+            </button>
             <input
               type="date"
               value={date}
               max={todayStr}
-              onChange={(e) => {
-                const today = todayYangon()
-                setTodayStr((prev) => (prev === today ? prev : today))
-                const next = normalizeDateInput(e.target.value, today)
-                setDate(next.date)
-                setFollowingToday(next.followingToday)
-              }}
+              onChange={(e) => applyDate(e.target.value)}
               className={dateInputCls}
             />
-          }
-        >
-          နေ့စဉ် မြင်ကွင်း
-        </CardTitle>
+            <button
+              type="button"
+              onClick={() => applyDate(shiftYmd(date, 1))}
+              disabled={date >= todayStr}
+              aria-label="နောက်နေ့"
+              title="နောက်နေ့"
+              className={dateStepBtnCls}
+            >
+              <ChevronRight className="h-5 w-5" strokeWidth={ICON_STROKE} aria-hidden="true" />
+            </button>
+            {!isToday && (
+              <button
+                type="button"
+                onClick={() => applyDate(todayStr)}
+                className="brand-gradient min-h-[44px] shrink-0 rounded-xl px-3 py-2 text-xs font-semibold text-white shadow-sm transition hover:brightness-95 active:scale-[0.98]"
+              >
+                ဒီနေ့
+              </button>
+            )}
+          </div>
+        </div>
+
         {loading ? (
           <LoadingState />
         ) : initialLoadFailed ? (
           <div
-            className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50/70 px-3.5 py-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300"
+            className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-300/80 bg-red-50/85 px-3.5 py-3 text-sm text-red-700 dark:border-red-500/35 dark:bg-red-950/50 dark:text-red-300"
             role="alert"
           >
             <span>{msg}</span>
@@ -513,10 +620,10 @@ function Dashboard({
             </SecondaryButton>
           </div>
         ) : (
-          <>
+          <div className="mt-3.5 space-y-3">
             {msg && (
               <div
-                className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50/70 px-3 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-300/80 bg-red-50/85 px-3 py-2 text-sm text-red-700 dark:border-red-500/35 dark:bg-red-950/50 dark:text-red-300"
                 role="alert"
               >
                 <span>{msg}</span>
@@ -526,32 +633,101 @@ function Dashboard({
               </div>
             )}
 
-            <h3 className="mt-3 text-xs font-bold text-stone-500 dark:text-neutral-400">
+            {/* Hero Primary Metric: လက်ခံငွေ စုစုပေါင်း */}
+            <div className="glass-brand rounded-2xl border p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-semibold text-brand-800 dark:text-sky-200">
+                    လက်ခံငွေ စုစုပေါင်း
+                  </div>
+                  <div className="mt-1 text-2xl font-bold tabular-nums text-brand-700 dark:text-sky-300 sm:text-3xl">
+                    <AnimMoney value={netCash} />
+                  </div>
+                </div>
+                <span
+                  aria-hidden="true"
+                  className="brand-gradient flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-white shadow-sm shadow-sky-500/30"
+                >
+                  <Banknote className="h-5 w-5" strokeWidth={ICON_STROKE} />
+                </span>
+              </div>
+
+              {/* 2-Column Frosted Breakdown Pills */}
+              <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div className="rounded-xl border border-white/80 bg-white/75 px-3.5 py-2.5 dark:border-sky-300/15 dark:bg-slate-900/55">
+                  <div className="text-xs font-medium text-slate-600 dark:text-sky-200/75">
+                    ပို့ချိန် ငွေသား
+                  </div>
+                  <div className="mt-1 text-base font-bold tabular-nums text-[#0c2338] dark:text-sky-50">
+                    <AnimMoney value={figs.entryCash} />
+                  </div>
+                </div>
+                <Link
+                  to="/payments"
+                  className="block rounded-xl border border-white/80 bg-white/75 px-3.5 py-2.5 transition hover:border-brand-400 active:scale-[0.99] dark:border-sky-300/15 dark:bg-slate-900/55 dark:hover:border-sky-400/50"
+                >
+                  <div className="flex items-center justify-between gap-1 text-xs font-medium text-slate-600 dark:text-sky-200/75">
+                    <span>ကြွေးကောက်ငွေ</span>
+                    <ChevronRight className="h-4 w-4 shrink-0 opacity-70" strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  </div>
+                  <div className="mt-1 text-base font-bold tabular-nums text-[#0c2338] dark:text-sky-50">
+                    <AnimMoney value={figs.payments} />
+                  </div>
+                  {paymentSplitSub && (
+                    <div className="mt-1 text-xs text-slate-600 dark:text-sky-200/75">
+                      {paymentSplitSub}
+                    </div>
+                  )}
+                </Link>
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* 1-Tap Quick Action Squircle Strip */}
+      <nav aria-label="အမြန်လုပ်ဆောင်ရန်">
+        <div className={isOM ? 'grid grid-cols-4 gap-2' : 'grid grid-cols-3 gap-2.5'}>
+          {quickActions.map((act) => (
+            <Link
+              key={act.to}
+              to={act.to}
+              className="glass-surface flex min-h-[76px] flex-col items-center justify-center gap-1.5 rounded-2xl border px-1.5 py-2.5 text-center transition hover:border-brand-400 active:scale-[0.97] dark:hover:border-sky-400/50"
+            >
+              <span
+                className={`flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br text-white shadow-sm ${act.gradient}`}
+              >
+                <NavIcon to={act.to} className="h-5 w-5" />
+              </span>
+              <span className="whitespace-nowrap text-xs font-semibold leading-[1.85] text-[#0c2338] dark:text-sky-50">
+                {act.label}
+              </span>
+            </Link>
+          ))}
+        </div>
+      </nav>
+
+      {/* KPI Grids (ငွေစာရင်း + ဗူးစာရင်း) with Tinted Icon Badges */}
+      {!loading && !initialLoadFailed && (
+        <div className="space-y-4">
+          <section className="space-y-2">
+            <h3 className="px-0.5 text-xs font-bold text-slate-600 dark:text-sky-200/75">
               ငွေစာရင်း
             </h3>
             {isOM ? (
-              <div className="mt-1.5 grid grid-cols-2 gap-2.5 md:grid-cols-3">
-                <StatCard label="ကျသင့်ငွေ" value={<AnimMoney value={figs.sales} />} />
+              <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
                 <StatCard
-                  label="လက်ခံငွေ စုစုပေါင်း"
-                  tone="brand"
-                  value={<AnimMoney value={netCash} />}
-                  sub={
-                    figs.entryCash > 0 ? `ပို့ချိန် ${formatMMK(figs.entryCash)}` : undefined
-                  }
+                  label="ကျသင့်ငွေ"
+                  value={<AnimMoney value={figs.sales} />}
+                  icon={<Banknote className="h-4 w-4" strokeWidth={ICON_STROKE} />}
+                  iconCls="bg-sky-100/90 text-sky-700 dark:bg-sky-900/60 dark:text-sky-300"
                 />
-                <Link to="/payments" className={tileLinkCls}>
-                  <StatCard
-                    label="ကြွေးကောက်ငွေ →"
-                    value={<AnimMoney value={figs.payments} />}
-                    sub={paymentSplitSub}
-                    className={interactiveCardCls}
-                  />
-                </Link>
                 <Link to="/expenses" className={tileLinkCls}>
                   <StatCard
                     label="အသုံးစရိတ် →"
                     value={<AnimMoney value={expenseTotal} />}
+                    icon={<ReceiptText className="h-4 w-4" strokeWidth={ICON_STROKE} />}
+                    iconCls="bg-amber-100/90 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
                     className={interactiveCardCls}
                   />
                 </Link>
@@ -559,10 +735,16 @@ function Dashboard({
                   label="အသားတင် ငွေ"
                   tone={netCashAfterExpenses < 0 ? 'danger' : 'brand'}
                   value={<AnimMoney value={netCashAfterExpenses} />}
+                  icon={<TrendingUp className="h-4 w-4" strokeWidth={ICON_STROKE} />}
+                  iconCls={
+                    netCashAfterExpenses < 0
+                      ? 'bg-red-100/90 text-red-700 dark:bg-red-950/60 dark:text-red-300'
+                      : 'bg-emerald-100/90 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                  }
                 />
                 <Link to="/collections" className={tileLinkCls}>
                   <StatCard
-                    label="လက်ရှိ စုစုပေါင်း ရရန်ကျန်ငွေ →"
+                    label="စုစုပေါင်း ရရန်ကျန်ငွေ →"
                     tone={attention && attention.total_receivable > 0 ? 'amber' : 'default'}
                     value={attention ? <AnimMoney value={attention.total_receivable} /> : '—'}
                     sub={
@@ -570,34 +752,29 @@ function Dashboard({
                         ? `ရက် ၆၀ ကျော်: ${formatMMK(attention.overdue60_amount)}`
                         : undefined
                     }
+                    icon={<Wallet className="h-4 w-4" strokeWidth={ICON_STROKE} />}
+                    iconCls="bg-orange-100/90 text-orange-700 dark:bg-orange-950/60 dark:text-orange-300"
                     className={interactiveCardCls}
                   />
                 </Link>
               </div>
             ) : (
-              <div className="mt-1.5 grid grid-cols-2 gap-2.5 md:grid-cols-4">
-                <StatCard label="ကျသင့်ငွေ" value={<AnimMoney value={figs.sales} />} />
-                <StatCard label="ပို့ချိန် လက်ခံငွေ" value={<AnimMoney value={figs.entryCash} />} />
-                <Link to="/payments" className={tileLinkCls}>
-                  <StatCard
-                    label="ကြွေးကောက်ငွေ →"
-                    value={<AnimMoney value={figs.payments} />}
-                    sub={paymentSplitSub}
-                    className={interactiveCardCls}
-                  />
-                </Link>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 <StatCard
-                  label="လက်ခံငွေ စုစုပေါင်း"
-                  tone="brand"
-                  value={<AnimMoney value={netCash} />}
+                  label="ကျသင့်ငွေ"
+                  value={<AnimMoney value={figs.sales} />}
+                  icon={<Banknote className="h-4 w-4" strokeWidth={ICON_STROKE} />}
+                  iconCls="bg-sky-100/90 text-sky-700 dark:bg-sky-900/60 dark:text-sky-300"
                 />
               </div>
             )}
+          </section>
 
-            <h3 className="mt-4 text-xs font-bold text-stone-500 dark:text-neutral-400">
+          <section className="space-y-2">
+            <h3 className="px-0.5 text-xs font-bold text-slate-600 dark:text-sky-200/75">
               ဗူးစာရင်း
             </h3>
-            <div className="mt-1.5 grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 gap-2.5">
               <Link to="/entries" className={tileLinkCls}>
                 <StatCard
                   label="ပို့ဗူး →"
@@ -607,6 +784,8 @@ function Dashboard({
                     </>
                   }
                   sub={`ပို့ဆောင်မှု ${figs.trips.toLocaleString('en-US')} ခု`}
+                  icon={<Truck className="h-4 w-4" strokeWidth={ICON_STROKE} />}
+                  iconCls="bg-cyan-100/90 text-cyan-700 dark:bg-cyan-900/60 dark:text-cyan-300"
                   className={interactiveCardCls}
                 />
               </Link>
@@ -622,25 +801,13 @@ function Dashboard({
                     ? `ဗူးခွံသီးသန့် ${figs.bottleOnlyTrips.toLocaleString('en-US')} ခရီး`
                     : undefined
                 }
+                icon={<WaterBottle20LIcon className="h-4 w-4" strokeWidth={ICON_STROKE} />}
+                iconCls="bg-sky-100/90 text-sky-700 dark:bg-sky-900/60 dark:text-sky-300"
               />
             </div>
-
-            {/* Narrow phones: one full-width row each, icon beside the
-                label, so the wording stays on one line. sm+ is wide
-                enough for the original two-column row. */}
-            <div className="mt-3 flex flex-col gap-2.5 sm:grid sm:grid-cols-2">
-              <Link to="/entries" className={`${btnPrimaryCls} w-full`}>
-                <NavIcon to="/entries" className="h-5 w-5 shrink-0" />
-                <span className="min-w-0 text-center">ပို့ဆောင်မှု ထည့်ရန် / ကြည့်ရန်</span>
-              </Link>
-              <Link to="/payments" className={`${btnSecondaryCls} w-full`}>
-                <NavIcon to="/payments" className="h-5 w-5 shrink-0" />
-                <span className="min-w-0 text-center">ငွေကောက်ခံမှု</span>
-              </Link>
-            </div>
-          </>
-        )}
-      </Card>
+          </section>
+        </div>
+      )}
 
       {staffView && !loading && hasLoaded && (
         <Card>
@@ -649,9 +816,10 @@ function Dashboard({
               isOM ? (
                 <Link
                   to="/handover"
-                  className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-300"
+                  className="inline-flex min-h-[44px] items-center gap-1 text-xs font-semibold text-brand-700 hover:underline dark:text-sky-300"
                 >
-                  ငွေလွှဲအပ် →
+                  <span>ငွေလွှဲအပ်</span>
+                  <ChevronRight className="h-4 w-4" strokeWidth={ICON_STROKE} aria-hidden="true" />
                 </Link>
               ) : undefined
             }
@@ -659,76 +827,88 @@ function Dashboard({
             ဝန်ထမ်းအလိုက် အကျဉ်းချုပ်
           </CardTitle>
           {empRows.length === 0 ? (
-            <p className="mt-3 text-sm text-stone-500 dark:text-neutral-400">
+            <p className="mt-3 text-sm text-slate-600 dark:text-sky-200/75">
               ဤရက်တွင် မှတ်တမ်း မရှိပါ
             </p>
           ) : (
             <>
-              {/* Phone: one card per employee — stat grid in the Agent
-                  Detail StatCard arrangement (small label above, large value
-                  below) so a label never shares a line with its value. */}
+              {/* Phone: one frosted card per employee */}
               <div className="mt-3 space-y-2.5 md:hidden">
                 {empRows.map((r) => (
                   <div
                     key={r.id}
-                    className="rounded-xl border border-stone-200/80 p-3 dark:border-neutral-800"
+                    className="rounded-xl border border-slate-200/80 bg-white/65 p-3.5 dark:border-sky-300/15 dark:bg-slate-900/45"
                   >
                     {isOM ? (
                       <Link
                         to="/handover"
-                        className="flex min-h-[36px] flex-wrap items-center justify-between gap-2 rounded-lg transition active:opacity-75"
+                        className="flex min-h-[44px] flex-wrap items-center justify-between gap-2 rounded-lg transition active:opacity-75"
                       >
-                        <span className="font-semibold text-brand-800 dark:text-brand-200">
+                        <span className="font-semibold text-brand-800 dark:text-sky-200">
                           {r.name}
                         </span>
                         <span className="flex items-center gap-1.5">
                           <HandoverBadge status={r.handover} />
-                          <span className="text-xs text-stone-400 dark:text-neutral-500">→</span>
+                          <ChevronRight
+                            className="h-4 w-4 text-slate-400 dark:text-sky-300/60"
+                            strokeWidth={ICON_STROKE}
+                            aria-hidden="true"
+                          />
                         </span>
                       </Link>
                     ) : (
-                      <div className="font-semibold">{r.name}</div>
+                      <div className="font-semibold text-[#0c2338] dark:text-sky-50">{r.name}</div>
                     )}
                     <dl className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-3">
                       <div>
-                        <dt className="text-xs font-medium text-stone-500 dark:text-neutral-400">ပို့အရေအတွက်</dt>
+                        <dt className="text-xs font-medium text-slate-600 dark:text-sky-200/75">
+                          ပို့အရေအတွက်
+                        </dt>
                         <dd className="mt-1 text-lg font-semibold tabular-nums">
                           {r.trips}
                           {r.bottleOnlyTrips > 0 && (
-                            <span className="block text-xs font-normal text-stone-500 dark:text-neutral-400">
+                            <span className="block text-xs font-normal text-slate-600 dark:text-sky-200/70">
                               ဗူးခွံသီးသန့် {r.bottleOnlyTrips.toLocaleString('en-US')} ခရီး
                             </span>
                           )}
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-xs font-medium text-stone-500 dark:text-neutral-400">ပို့</dt>
+                        <dt className="text-xs font-medium text-slate-600 dark:text-sky-200/75">ပို့</dt>
                         <dd className="mt-1 text-lg font-semibold tabular-nums">{r.out}</dd>
                       </div>
                       <div>
-                        <dt className="text-xs font-medium text-stone-500 dark:text-neutral-400">ပြန်</dt>
+                        <dt className="text-xs font-medium text-slate-600 dark:text-sky-200/75">ပြန်</dt>
                         <dd className="mt-1 text-lg font-semibold tabular-nums">{r.in}</dd>
                       </div>
                       <div>
-                        <dt className="text-xs font-medium text-stone-500 dark:text-neutral-400">ဒီနေ့ ကြွေးကျန်</dt>
+                        <dt className="text-xs font-medium text-slate-600 dark:text-sky-200/75">
+                          ဒီနေ့ ကြွေးကျန်
+                        </dt>
                         <dd className={`mt-1 text-lg font-semibold tabular-nums ${r.debt > 0 ? 'text-red-600 dark:text-red-400' : ''}`}>
                           {formatMMK(r.debt)}
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-xs font-medium text-stone-500 dark:text-neutral-400">လက်ခံငွေ</dt>
+                        <dt className="text-xs font-medium text-slate-600 dark:text-sky-200/75">
+                          လက်ခံငွေ
+                        </dt>
                         <dd className="mt-1 text-lg font-semibold tabular-nums">{formatMMK(r.cash)}</dd>
                       </div>
                       <div>
-                        <dt className="text-xs font-medium text-stone-500 dark:text-neutral-400">ကောက်ခံငွေ</dt>
+                        <dt className="text-xs font-medium text-slate-600 dark:text-sky-200/75">
+                          ကောက်ခံငွေ
+                        </dt>
                         <dd className="mt-1 text-lg font-semibold tabular-nums">{formatMMK(r.payments)}</dd>
                       </div>
-                      <div className="col-span-2 border-t border-stone-100 pt-2 dark:border-neutral-800/80">
-                        <dt className="text-xs font-medium text-stone-500 dark:text-neutral-400">လက်ခံငွေ စုစုပေါင်း</dt>
-                        <dd className="mt-1 text-lg font-bold tabular-nums text-brand-700 dark:text-brand-300">
+                      <div className="col-span-2 border-t border-slate-200/75 pt-2 dark:border-sky-300/15">
+                        <dt className="text-xs font-medium text-slate-600 dark:text-sky-200/75">
+                          လက်ခံငွေ စုစုပေါင်း
+                        </dt>
+                        <dd className="mt-1 text-lg font-bold tabular-nums text-brand-700 dark:text-sky-300">
                           {formatMMK(r.totalCash)}
                           {r.digitalPayments > 0 && (
-                            <span className="block text-xs font-normal text-stone-500 dark:text-neutral-400">
+                            <span className="block text-xs font-normal text-slate-600 dark:text-sky-200/70">
                               ငွေသား {formatMMK(r.cashExpected)} · ဒစ်ဂျစ်တယ် {formatMMK(r.digitalPayments)}
                             </span>
                           )}
@@ -742,7 +922,7 @@ function Dashboard({
               <div className="mt-3 hidden overflow-x-auto md:block">
                 <table className="w-full min-w-[680px] text-sm">
                   <thead>
-                    <tr className="border-b border-stone-200 text-left text-stone-500 dark:border-neutral-800 dark:text-neutral-400">
+                    <tr className="border-b border-slate-200/80 text-left text-slate-600 dark:border-sky-300/15 dark:text-sky-200/75">
                       <th className="py-2 pr-2 font-medium">ဝန်ထမ်း</th>
                       <th className="py-2 pr-2 text-right font-medium">ပို့အရေအတွက်</th>
                       <th className="py-2 pr-2 text-right font-medium">ပို့</th>
@@ -756,12 +936,12 @@ function Dashboard({
                   </thead>
                   <tbody>
                     {empRows.map((r) => (
-                      <tr key={r.id} className="border-b border-stone-100 last:border-0 dark:border-neutral-800/70">
-                        <td className="py-2 pr-2 font-medium">
+                      <tr key={r.id} className="border-b border-slate-200/60 last:border-0 dark:border-sky-300/10">
+                        <td className="py-2.5 pr-2 font-medium">
                           {isOM ? (
                             <Link
                               to="/handover"
-                              className="text-brand-800 hover:underline dark:text-brand-200"
+                              className="text-brand-800 hover:underline dark:text-sky-200"
                             >
                               {r.name}
                             </Link>
@@ -769,31 +949,31 @@ function Dashboard({
                             r.name
                           )}
                         </td>
-                        <td className="py-2 pr-2 text-right tabular-nums">
+                        <td className="py-2.5 pr-2 text-right tabular-nums">
                           {r.trips}
                           {r.bottleOnlyTrips > 0 && (
-                            <span className="block text-xs text-stone-500 dark:text-neutral-400">
+                            <span className="block text-xs text-slate-600 dark:text-sky-200/70">
                               ဗူးခွံသီးသန့် {r.bottleOnlyTrips}
                             </span>
                           )}
                         </td>
-                        <td className="py-2 pr-2 text-right tabular-nums">{r.out}</td>
-                        <td className="py-2 pr-2 text-right tabular-nums">{r.in}</td>
-                        <td className="py-2 pr-2 text-right tabular-nums">{formatMMK(r.cash)}</td>
-                        <td className={`py-2 pr-2 text-right tabular-nums ${r.debt > 0 ? 'font-medium text-red-600 dark:text-red-400' : ''}`}>
+                        <td className="py-2.5 pr-2 text-right tabular-nums">{r.out}</td>
+                        <td className="py-2.5 pr-2 text-right tabular-nums">{r.in}</td>
+                        <td className="py-2.5 pr-2 text-right tabular-nums">{formatMMK(r.cash)}</td>
+                        <td className={`py-2.5 pr-2 text-right tabular-nums ${r.debt > 0 ? 'font-medium text-red-600 dark:text-red-400' : ''}`}>
                           {formatMMK(r.debt)}
                         </td>
-                        <td className="py-2 pr-2 text-right tabular-nums">{formatMMK(r.payments)}</td>
-                        <td className="py-2 pr-2 text-right font-semibold tabular-nums text-brand-700 dark:text-brand-300">
+                        <td className="py-2.5 pr-2 text-right tabular-nums">{formatMMK(r.payments)}</td>
+                        <td className="py-2.5 pr-2 text-right font-semibold tabular-nums text-brand-700 dark:text-sky-300">
                           {formatMMK(r.totalCash)}
                           {r.digitalPayments > 0 && (
-                            <span className="block text-xs font-normal text-stone-500 dark:text-neutral-400">
+                            <span className="block text-xs font-normal text-slate-600 dark:text-sky-200/70">
                               ဒစ်ဂျစ်တယ် {formatMMK(r.digitalPayments)}
                             </span>
                           )}
                         </td>
                         {isOM && (
-                          <td className="py-2 text-right">
+                          <td className="py-2.5 text-right">
                             <Link to="/handover">
                               <HandoverBadge status={r.handover} />
                             </Link>
@@ -811,7 +991,6 @@ function Dashboard({
     </>
   )
 }
-
 
 /**
  * Agent home: the agent's OWN figures only — never the factory-wide
@@ -994,7 +1173,9 @@ function AgentHome() {
     return (
       <Card>
         <CardTitle>ကျွန်ုပ်၏ စာရင်း</CardTitle>
-        <p className="mt-1 text-sm opacity-80">အကောင့် ချိတ်ဆက်မှု မရှိသေးပါ</p>
+        <p className="mt-1 text-sm text-slate-600 dark:text-sky-200/80">
+          အကောင့် ချိတ်ဆက်မှု မရှိသေးပါ
+        </p>
       </Card>
     )
   }
@@ -1004,7 +1185,7 @@ function AgentHome() {
       <Card>
         <CardTitle>ကျွန်ုပ်၏ စာရင်း</CardTitle>
         <div
-          className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50/70 px-3.5 py-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300"
+          className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-300/80 bg-red-50/85 px-3.5 py-3 text-sm text-red-700 dark:border-red-500/35 dark:bg-red-950/50 dark:text-red-300"
           role="alert"
         >
           <span>{msg}</span>
@@ -1086,7 +1267,7 @@ function AgentHome() {
               </span>
             </span>
           </div>
-          <p className="mt-1.5 px-0.5 text-xs text-stone-500 dark:text-neutral-400">
+          <p className="mt-1.5 px-0.5 text-xs text-slate-600 dark:text-sky-200/75">
             စုစုပေါင်း ကျသင့်ငွေ: {formatMMK(figs.lifetimeSales)}
           </p>
         </div>
@@ -1099,9 +1280,24 @@ function AgentHome() {
           <LoadingState />
         ) : (
           <div className="mt-3 grid grid-cols-2 gap-2.5">
-            <StatCard label="ယနေ့ ပို့ဗူး" value={`${figs.todayOut.toLocaleString('en-US')} ဗူး`} />
-            <StatCard label="ယနေ့ ဗူးခွံပြန်" value={`${figs.todayIn.toLocaleString('en-US')} ဗူး`} />
-            <StatCard label="ယနေ့ ကျသင့်ငွေ" value={formatMMK(figs.todaySales)} />
+            <StatCard
+              label="ယနေ့ ပို့ဗူး"
+              value={`${figs.todayOut.toLocaleString('en-US')} ဗူး`}
+              icon={<Truck className="h-4 w-4" strokeWidth={ICON_STROKE} />}
+              iconCls="bg-cyan-100/90 text-cyan-700 dark:bg-cyan-900/60 dark:text-cyan-300"
+            />
+            <StatCard
+              label="ယနေ့ ဗူးခွံပြန်"
+              value={`${figs.todayIn.toLocaleString('en-US')} ဗူး`}
+              icon={<WaterBottle20LIcon className="h-4 w-4" strokeWidth={ICON_STROKE} />}
+              iconCls="bg-sky-100/90 text-sky-700 dark:bg-sky-900/60 dark:text-sky-300"
+            />
+            <StatCard
+              label="ယနေ့ ကျသင့်ငွေ"
+              value={formatMMK(figs.todaySales)}
+              icon={<Banknote className="h-4 w-4" strokeWidth={ICON_STROKE} />}
+              iconCls="bg-emerald-100/90 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+            />
           </div>
         )}
       </Card>
@@ -1116,8 +1312,13 @@ function AgentHome() {
               label={figs.outstanding < 0 ? 'ပိုပေးထားငွေ' : 'စုစုပေါင်း ကျန်ကြွေး'}
               value={formatMMK(Math.abs(figs.outstanding))}
               tone="brand"
+              icon={<Wallet className="h-4 w-4" strokeWidth={ICON_STROKE} />}
             />
-            <StatCard label="ကိုင်ထားဗူး" value={`${figs.held.toLocaleString('en-US')} ဗူး`} />
+            <StatCard
+              label="ကိုင်ထားဗူး"
+              value={`${figs.held.toLocaleString('en-US')} ဗူး`}
+              icon={<WaterBottle20LIcon className="h-4 w-4" strokeWidth={ICON_STROKE} />}
+            />
             <StatCard
               label="အပေါင် စုစုပေါင်း"
               value={formatMMK(figs.depTotal)}
@@ -1141,11 +1342,11 @@ function AgentHome() {
         {loading ? (
           <LoadingState />
         ) : damageItems.length === 0 && damageCharges.length === 0 ? (
-          <p className="mt-3 text-sm text-stone-500 dark:text-neutral-400">မရှိသေးပါ</p>
+          <p className="mt-3 text-sm text-slate-600 dark:text-sky-200/75">မရှိသေးပါ</p>
         ) : (
           <>
             {damageItems.length > 0 && (
-              <ul className="mt-1 divide-y divide-stone-100 dark:divide-neutral-800/70">
+              <ul className="mt-1 divide-y divide-slate-200/70 dark:divide-sky-300/10">
                 {damageItems.map((it) => (
                   <li
                     key={it.id}
@@ -1161,10 +1362,10 @@ function AgentHome() {
             )}
             {damageCharges.length > 0 && (
               <>
-                <p className="mt-3 text-xs font-medium text-stone-500 dark:text-neutral-400">
+                <p className="mt-3 text-xs font-medium text-slate-600 dark:text-sky-200/75">
                   နောက်ဆုံး ပျက်စီးမှု စရိတ်များ
                 </p>
-                <ul className="divide-y divide-stone-100 dark:divide-neutral-800/70">
+                <ul className="divide-y divide-slate-200/70 dark:divide-sky-300/10">
                   {damageCharges.slice(0, 3).map((c) => (
                     <li
                       key={c.id}
@@ -1172,7 +1373,7 @@ function AgentHome() {
                     >
                       <span className="min-w-0">
                         {c.item_name} × {c.qty.toLocaleString('en-US')}
-                        <span className="block text-xs text-stone-500 dark:text-neutral-400">
+                        <span className="block text-xs text-slate-600 dark:text-sky-200/70">
                           {c.charge_date}
                         </span>
                       </span>
@@ -1193,9 +1394,9 @@ function AgentHome() {
         {loading ? (
           <LoadingState />
         ) : latest.length === 0 ? (
-          <p className="mt-3 text-sm text-stone-500 dark:text-neutral-400">မရှိသေးပါ</p>
+          <p className="mt-3 text-sm text-slate-600 dark:text-sky-200/75">မရှိသေးပါ</p>
         ) : (
-          <ul className="mt-1 divide-y divide-stone-100 dark:divide-neutral-800/70">
+          <ul className="mt-1 divide-y divide-slate-200/70 dark:divide-sky-300/10">
             {latest.map((r) => {
               const bottleOnly = r.kind === 'entry' && r.delivered === 0
               return (
@@ -1217,7 +1418,7 @@ function AgentHome() {
                     ) : (
                       <>ငွေပေးချေမှု</>
                     )}
-                    <span className="block text-xs text-stone-500 dark:text-neutral-400">
+                    <span className="block text-xs text-slate-600 dark:text-sky-200/70">
                       {r.date}
                       {r.receiver ? ` · လက်ခံသူ ${r.receiver}` : ''}
                     </span>
@@ -1259,7 +1460,7 @@ function BottleStockSummaryCard({
   if (!summary) {
     return (
       <div
-        className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-red-200 bg-red-50/70 px-4 py-3 text-sm text-red-700 shadow-card dark:border-red-900 dark:bg-red-950/30 dark:text-red-300"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-red-300/80 bg-red-50/85 px-4 py-3 text-sm text-red-700 shadow-card dark:border-red-500/35 dark:bg-red-950/50 dark:text-red-300"
         role="alert"
       >
         <span className="flex items-center gap-2">
@@ -1279,51 +1480,65 @@ function BottleStockSummaryCard({
     <div className="space-y-1.5">
       <Link
         to="/inventory"
-        className="block rounded-2xl border border-stone-200/90 bg-white px-4 py-3.5 shadow-card transition hover:border-brand-400 active:scale-[0.99] dark:border-neutral-800 dark:bg-neutral-900 dark:hover:border-brand-700"
+        className="glass-surface block rounded-2xl border px-4 py-3.5 transition hover:border-brand-400 active:scale-[0.99] dark:hover:border-sky-400/50"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-            <NavIcon to="/inventory" className="h-4 w-4 shrink-0 text-brand-700 dark:text-brand-300" />
+          <span className="flex flex-wrap items-center gap-2 text-sm font-semibold text-[#0c2338] dark:text-sky-50">
+            <span
+              aria-hidden="true"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-sky-100/90 text-brand-700 dark:bg-sky-900/60 dark:text-sky-300"
+            >
+              <WaterBottle20LIcon className="h-4 w-4" strokeWidth={ICON_STROKE} />
+            </span>
             <span>ဗူးလက်ကျန်စာရင်း</span>
             {stockPill && (
               <span
-                className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold ${
+                className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                   stockPill.tone === 'red'
-                    ? 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300'
-                    : 'bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200'
+                    ? 'bg-red-100/90 text-red-700 dark:bg-red-950/60 dark:text-red-300'
+                    : 'bg-amber-100/90 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200'
                 }`}
               >
                 {stockPill.label}
               </span>
             )}
           </span>
-          <span className="text-xs font-medium text-brand-700 dark:text-brand-300">ကြည့်ရန် →</span>
+          <span className="inline-flex items-center gap-0.5 text-xs font-semibold text-brand-700 dark:text-sky-300">
+            <span>ကြည့်ရန်</span>
+            <ChevronRight className="h-4 w-4" strokeWidth={ICON_STROKE} aria-hidden="true" />
+          </span>
         </div>
         {summary.initialized ? (
-          <p className="mt-1.5 text-sm tabular-nums text-stone-700 dark:text-neutral-200">
+          <p className="mt-2 text-sm tabular-nums text-slate-700 dark:text-sky-100/90">
             ဗူးစုစုပေါင်း{' '}
-            <strong className="font-bold">{summary.fleet_total.toLocaleString('en-US')}</strong> ·{' '}
-            ကိုယ်စားလှယ်{' '}
-            <strong className="font-bold">{summary.with_agents.toLocaleString('en-US')}</strong> ·{' '}
-            စက်ရုံ{' '}
-            <strong className="font-bold">{summary.at_factory.toLocaleString('en-US')}</strong>
+            <strong className="font-bold text-[#0c2338] dark:text-sky-50">
+              {summary.fleet_total.toLocaleString('en-US')}
+            </strong>{' '}
+            · ကိုယ်စားလှယ်{' '}
+            <strong className="font-bold text-[#0c2338] dark:text-sky-50">
+              {summary.with_agents.toLocaleString('en-US')}
+            </strong>{' '}
+            · စက်ရုံ{' '}
+            <strong className="font-bold text-[#0c2338] dark:text-sky-50">
+              {summary.at_factory.toLocaleString('en-US')}
+            </strong>
           </p>
         ) : (
-          <p className="mt-1.5 text-sm text-amber-700 dark:text-amber-300">
+          <p className="mt-2 text-sm font-medium text-amber-800 dark:text-amber-300">
             ဗူးစတော့ စတင်သတ်မှတ်ရန် ကျန်နေပါတယ်
           </p>
         )}
       </Link>
       {loadError && (
         <div
-          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50/70 px-3 py-1.5 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-300/80 bg-red-50/85 px-3 py-1.5 text-xs text-red-700 dark:border-red-500/35 dark:bg-red-950/50 dark:text-red-300"
           role="alert"
         >
           <span>ဗူးလက်ကျန်စာရင်း အသစ်မတင်နိုင်ပါ — {loadError}</span>
           <button
             type="button"
             onClick={onRetry}
-            className="font-semibold underline underline-offset-2"
+            className="min-h-[44px] font-semibold underline underline-offset-2"
           >
             ပြန်စမ်းပါ
           </button>
@@ -1507,7 +1722,9 @@ export default function HomePage() {
           Users page, through admin_reset_pin. */}
       {isOM && (
         <section className="space-y-3">
-          <h2 className="px-0.5 text-base font-bold">စီမံခန့်ခွဲမှု</h2>
+          <h2 className="px-0.5 text-base font-bold text-[#0c2338] dark:text-sky-50">
+            စီမံခန့်ခွဲမှု
+          </h2>
           <div className="grid items-start gap-4 lg:grid-cols-3">
             {isPrimaryOwner && (
               <BackupCard
