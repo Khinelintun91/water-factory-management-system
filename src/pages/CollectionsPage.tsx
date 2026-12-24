@@ -554,26 +554,30 @@ export default function CollectionsPage() {
                         </svg>
                       </span>
                     </span>
-                    <span className="block space-y-1.5">
-                      <span className={`block text-xs ${tier.faint}`}>
-                        {t.outstanding < 0 ? 'ပိုပေးထားငွေ' : 'ကျန်ကြွေး'}
+                    <span className="block w-full space-y-1.5">
+                      <span className="flex items-center justify-between gap-3">
+                        <span className="min-w-0">
+                          <span className={`block text-xs ${tier.faint}`}>
+                            {t.outstanding < 0 ? 'ပိုပေးထားငွေ' : 'ကျန်ကြွေး'}
+                          </span>
+                          <span className="block text-[28px] font-bold leading-[1.3] tabular-nums">
+                            {formatMMK(Math.abs(t.outstanding))}
+                          </span>
+                        </span>
+                        <span
+                          aria-hidden="true"
+                          className={`pointer-events-none shrink-0 opacity-25 ${tier.text}`}
+                        >
+                          <svg width="52" height="36" viewBox="0 0 52 36" fill="none">
+                            <circle cx="18" cy="18" r="15" stroke="currentColor" strokeWidth="2" />
+                            <circle cx="34" cy="18" r="15" stroke="currentColor" strokeWidth="2" />
+                          </svg>
+                        </span>
                       </span>
-                      <span className="block text-[28px] font-bold leading-[1.3] tabular-nums">
-                        {formatMMK(Math.abs(t.outstanding))}
-                      </span>
-                      <span className={`block text-xs ${tier.sub}`}>
+                      <span className={`block w-full text-xs ${tier.sub}`}>
                         ကျသင့်ငွေ {formatMMK(t.sales)} · ကောက်ခံပြီး{' '}
                         {formatMMK(t.cash + t.payments)}
                       </span>
-                    </span>
-                    <span
-                      aria-hidden="true"
-                      className={`pointer-events-none absolute bottom-4 right-4 opacity-25 ${tier.text}`}
-                    >
-                      <svg width="52" height="36" viewBox="0 0 52 36" fill="none">
-                        <circle cx="18" cy="18" r="15" stroke="currentColor" strokeWidth="2" />
-                        <circle cx="34" cy="18" r="15" stroke="currentColor" strokeWidth="2" />
-                      </svg>
                     </span>
                   </button>
                   <div
@@ -582,7 +586,7 @@ export default function CollectionsPage() {
                     className={`grid transition-[grid-template-rows] duration-300 ease-out motion-reduce:transition-none ${open ? '[grid-template-rows:1fr]' : '[grid-template-rows:0fr]'}`}
                   >
                     <div className="min-h-0 overflow-hidden">
-                      <div className="rounded-b-2xl border border-t-0 border-stone-200/90 bg-white p-4 shadow-card dark:border-neutral-800 dark:bg-neutral-900 lg:p-5">
+                      <div className="glass-surface rounded-b-2xl border border-t-0 p-4 lg:p-5">
                         {/* U13 (P19) + U16 (P22): 44px action buttons + open-card links */}
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap gap-2">
