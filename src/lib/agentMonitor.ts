@@ -217,6 +217,77 @@ function asSilenceLevel(v: unknown): SilenceLevel {
   return 'NONE'
 }
 
+export type MonitorFilter = 'ALL' | 'URGENT_SILENCE' | MonitorColour
+
+export function filterMonitorRows(
+  rows: readonly AgentMonitorRow[],
+  filter: MonitorFilter,
+  query: string,
+): AgentMonitorRow[] {
+  const q = query.trim().toLowerCase()
+  return rows.filter((r) => {
+    if (filter === 'URGENT_SILENCE') {
+      if (r.silence_level !== 'URGENT') return false
+    } else if (filter !== 'ALL') {
+      if (r.colour !== filter) return false
+    }
+    if (!q) return true
+    const nameMatch = r.name.toLowerCase().includes(q)
+    const codeMatch = (r.code ?? '').toLowerCase().includes(q)
+    return nameMatch || codeMatch
+  })
+}
+
+export interface HeldTotals {
+  active: number
+  paused: number
+  total: number
+}
+
+/**
+ * Total bottles held across active + paused agents for 1:1 parity with
+ * bottle_stock_summary().with_agents.
+ */
+export function totalHeldWithPaused(
+  activeTotalHeld: number,
+  paused: readonly PausedHolder[],
+): HeldTotals {
+  const pausedSum = paused.reduce((sum, p) => sum + p.held, 0)
+  return {
+    active: activeTotalHeld,
+    paused: pausedSum,
+    total: activeTotalHeld + pausedSum,
+  }
+}
+
+/**
+ * Whole calendar-day difference (todayYmd - lastDateYmd) using UTC midnight
+ * arithmetic so browser timezone never shifts the count.
+ */
+export function daysSinceDateYmd(lastDateYmd: string | null, todayYmd: string): number | null {
+  if (!lastDateYmd || !/^\d{4}-\d{2}-\d{2}$/.test(lastDateYmd)) return null
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(todayYmd)) return null
+  const [ly, lm, ld] = lastDateYmd.split('-').map(Number)
+  const [ty, tm, td] = todayYmd.split('-').map(Number)
+  const lastMs = Date.UTC(ly, lm - 1, ld)
+  const todayMs = Date.UTC(ty, tm - 1, td)
+  const diff = Math.floor((todayMs - lastMs) / 86_400_000)
+  return diff >= 0 ? diff : 0
+}
+
+export function parsePausedHolders(raw: unknown): PausedHolder[] {
+  if (!Array.isArray(raw)) return []
+  return raw.map((p) => {
+    const pp = (p ?? {}) as Record<string, unknown>
+    return {
+      id: String(pp.id ?? ''),
+      code: typeof pp.code === 'string' ? pp.code : null,
+      name: String(pp.name ?? ''),
+      held: asInt(pp.held),
+    }
+  })
+}
+
 export function parseMonitorRows(raw: unknown): AgentMonitorRow[] {
   if (!Array.isArray(raw)) return []
   return raw.map((item) => {
@@ -230,16 +301,7 @@ export function parseMonitorRows(raw: unknown): AgentMonitorRow[] {
         colour: asColour(ww.colour),
       }
     })
-    const rawPaused = Array.isArray(r.paused_holding) ? r.paused_holding : []
-    const paused_holding: PausedHolder[] = rawPaused.map((p) => {
-      const pp = (p ?? {}) as Record<string, unknown>
-      return {
-        id: String(pp.id ?? ''),
-        code: typeof pp.code === 'string' ? pp.code : null,
-        name: String(pp.name ?? ''),
-        held: asInt(pp.held),
-      }
-    })
+    const paused_holding = parsePausedHolders(r.paused_holding)
     return {
       agent_id: String(r.agent_id ?? ''),
       code: typeof r.code === 'string' ? r.code : null,

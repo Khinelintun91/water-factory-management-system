@@ -2,12 +2,16 @@ import { describe, expect, it } from 'vitest'
 import {
   capacityChip,
   colourLabel,
+  daysSinceDateYmd,
   depositBarPct,
+  filterMonitorRows,
   parseMonitorRows,
+  parsePausedHolders,
   silenceChip,
   sortMonitorRows,
   summarizeMonitorCounts,
   summarizeSilenceAlerts,
+  totalHeldWithPaused,
   type AgentMonitorRow,
 } from '../../src/lib/agentMonitor'
 import { friendlyError, NO_PERMISSION } from '../../src/lib/friendlyError'
@@ -217,6 +221,78 @@ describe('agentMonitor helpers', () => {
     expect(parsed[0].del_gap_28).toBe(1)
     expect(parsed[0].silence_level).toBe('URGENT')
     expect(parsed[0].silence_text).toBe('ရေမယူ/ဗူးမအပ်တာ 30 ရက်')
+  })
+
+  it('parses paused holders from companion RPC agent_monitor_paused_holding()', () => {
+    expect(parsePausedHolders(null)).toEqual([])
+    expect(
+      parsePausedHolders([
+        { id: 'p-1', code: '22', name: 'Paused Shop', held: '45' },
+        { id: 'p-2', code: null, name: 'No Code Shop', held: 12 },
+      ]),
+    ).toEqual([
+      { id: 'p-1', code: '22', name: 'Paused Shop', held: 45 },
+      { id: 'p-2', code: null, name: 'No Code Shop', held: 12 },
+    ])
+  })
+
+  it('computes grand total held across active + paused agents for Inventory parity', () => {
+    expect(totalHeldWithPaused(3254, [])).toEqual({
+      active: 3254,
+      paused: 0,
+      total: 3254,
+    })
+    expect(
+      totalHeldWithPaused(2000, [
+        { id: 'p-1', code: '22', name: 'Paused A', held: 45 },
+        { id: 'p-2', code: null, name: 'Paused B', held: 15 },
+      ]),
+    ).toEqual({
+      active: 2000,
+      paused: 60,
+      total: 2060,
+    })
+    expect(
+      totalHeldWithPaused(0, [{ id: 'p-1', code: '10', name: 'Only Paused', held: 80 }]),
+    ).toEqual({
+      active: 0,
+      paused: 80,
+      total: 80,
+    })
+  })
+
+  it('filters monitor rows by status, URGENT_SILENCE, and case-insensitive name/code search', () => {
+    const rows: AgentMonitorRow[] = [
+      makeRow({ agent_id: 'r1', code: '18', name: 'ကိုမိုးကျော်', colour: 'RED', silence_level: 'URGENT' }),
+      makeRow({ agent_id: 'r2', code: '03', name: 'ကိုမင်းသူ', colour: 'RED', silence_level: 'NONE' }),
+      makeRow({ agent_id: 'y1', code: '02', name: 'ဦးအေးမြင့်', colour: 'YELLOW', silence_level: 'WATCH' }),
+      makeRow({ agent_id: 'g1', code: 'A9', name: 'Alpha Shop', colour: 'GREEN', silence_level: 'NONE' }),
+      makeRow({ agent_id: 'gr1', code: null, name: 'New Shop', colour: 'GREY', eff_pct: null }),
+    ]
+    expect(filterMonitorRows(rows, 'ALL', '').map((r) => r.agent_id)).toEqual([
+      'r1',
+      'r2',
+      'y1',
+      'g1',
+      'gr1',
+    ])
+    expect(filterMonitorRows(rows, 'URGENT_SILENCE', '').map((r) => r.agent_id)).toEqual(['r1'])
+    expect(filterMonitorRows(rows, 'RED', '').map((r) => r.agent_id)).toEqual(['r1', 'r2'])
+    expect(filterMonitorRows(rows, 'YELLOW', '').map((r) => r.agent_id)).toEqual(['y1'])
+    expect(filterMonitorRows(rows, 'GREY', '').map((r) => r.agent_id)).toEqual(['gr1'])
+    expect(filterMonitorRows(rows, 'ALL', '18').map((r) => r.agent_id)).toEqual(['r1'])
+    expect(filterMonitorRows(rows, 'ALL', '  alpha ').map((r) => r.agent_id)).toEqual(['g1'])
+    expect(filterMonitorRows(rows, 'ALL', 'a9').map((r) => r.agent_id)).toEqual(['g1'])
+    expect(filterMonitorRows(rows, 'RED', 'ကိုမင်း').map((r) => r.agent_id)).toEqual(['r2'])
+    expect(filterMonitorRows(rows, 'GREEN', '18')).toEqual([])
+  })
+
+  it('computes calendar days since last factory operating date safely in UTC', () => {
+    expect(daysSinceDateYmd(null, '2026-12-24')).toBeNull()
+    expect(daysSinceDateYmd('invalid', '2026-12-24')).toBeNull()
+    expect(daysSinceDateYmd('2026-12-24', '2026-12-24')).toBe(0)
+    expect(daysSinceDateYmd('2026-11-29', '2026-12-24')).toBe(25)
+    expect(daysSinceDateYmd('2026-12-30', '2026-12-24')).toBe(0)
   })
 
   it('maps not_authorized RPC error to Burmese NO_PERMISSION', () => {
