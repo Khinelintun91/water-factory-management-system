@@ -106,6 +106,7 @@ export type FleetEventKind =
 
 export interface FleetEvent {
   id: string
+  seq?: number
   kind: FleetEventKind
   qty: number
   agent_id: string | null
@@ -113,6 +114,8 @@ export interface FleetEvent {
   source_count_id: string | null
   reason: string
   event_date: string
+  client_request_id?: string | null
+  change_reason?: string | null
   created_by: string | null
   created_at: string
 }

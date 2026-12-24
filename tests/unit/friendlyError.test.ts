@@ -327,4 +327,50 @@ describe('friendlyError', () => {
       'ကိုယ်စားလှယ် ရွေးပါ',
     )
   })
+
+  it('translates Fix Pack K Inventory & Bottle Stock error codes (migration 0069)', () => {
+    expect(
+      friendlyError({
+        message:
+          'pre_opening_delete_blocked: ဗူးစတော့ စတင်သတ်မှတ်ချက် မတိုင်မီ ဗူးပျက်စီး မှတ်တမ်းကို ဖျက်၍ မရပါ',
+      }),
+    ).toBe('ဗူးစတော့ စတင်သတ်မှတ်ချက် မတိုင်မီ ဗူးပျက်စီး မှတ်တမ်းကို ဖျက်၍ မရပါ')
+    expect(
+      friendlyError({
+        message: 'invalid_fleet_kind: ဝယ်ယူ သို့မဟုတ် စက်ရုံပျက်စီး အမျိုးအစား ရွေးပါ',
+      }),
+    ).toBe('ဝယ်ယူ သို့မဟုတ် စက်ရုံပျက်စီး အမျိုးအစား ရွေးပါ')
+    expect(
+      friendlyError({ message: 'invalid_qty: ဗူး အရေအတွက် 0 ထက် ကြီးရပါမယ်' }),
+    ).toBe('ဗူး အရေအတွက် 0 ထက် ကြီးရပါမယ်')
+    expect(friendlyError({ message: 'invalid_count: filled and empty counts must be >= 0' })).toBe(
+      'အပြည့် နှင့် ဗူးခွံ အရေအတွက် မှန်ကန်စွာ ထည့်ပါ',
+    )
+    expect(friendlyError({ message: 'invalid_opening_qty: total fleet must be positive' })).toBe(
+      'စက်ရုံပိုင် စုစုပေါင်း ဗူးအရေအတွက် 0 ထက် ကြီးရပါမယ်',
+    )
+    expect(friendlyError({ message: 'count_not_found' })).toBe(NOT_FOUND)
+    expect(friendlyError({ message: 'fleet_event_not_found' })).toBe(NOT_FOUND)
+    expect(friendlyError({ message: 'count_not_resolvable' })).toBe(
+      'ဒီ ရေတွက်မှု မှတ်တမ်းကို ဖြေရှင်း၍ မရပါ',
+    )
+    expect(friendlyError({ message: 'count_diff_not_negative' })).toBe(
+      'လျော့ဗူး မဟုတ်သဖြင့် စာရင်းလျှော့၍ မရပါ',
+    )
+    expect(friendlyError({ message: 'count_diff_not_positive' })).toBe(
+      'ပိုဗူး မဟုတ်သဖြင့် အပိုစာရင်းညှိ၍ မရပါ',
+    )
+    expect(friendlyError({ message: 'fleet_opening_rpc_only' })).toBe(
+      'စတင်သတ်မှတ်ချက်ကို ဗူးလက်ကျန် စာမျက်နှာမှသာ ထည့်သွင်းနိုင်ပါသည်',
+    )
+    expect(friendlyError({ message: 'fleet_damage_trigger_only' })).toBe(
+      'ကိုယ်စားလှယ် ဗူးပျက်စီး မှတ်တမ်းကို ကိုယ်စားလှယ် ပျက်စီးမှု စာမျက်နှာမှသာ ထည့်သွင်းနိုင်ပါသည်',
+    )
+    expect(friendlyError({ message: 'fleet_closeout_only' })).toBe(
+      'လုပ်ငန်းပိတ် ပျောက်ဗူး မှတ်တမ်းကို စာရင်းပိတ် လုပ်ငန်းစဉ်မှသာ ထည့်သွင်းနိုင်ပါသည်',
+    )
+    expect(friendlyError({ message: 'fleet_count_resolve_only' })).toBe(
+      'ရေတွက်မှု ကွာဟချက် ဖြေရှင်းမှုကို ရေတွက်မှု စာမျက်နှာမှသာ လုပ်ဆောင်နိုင်ပါသည်',
+    )
+  })
 })

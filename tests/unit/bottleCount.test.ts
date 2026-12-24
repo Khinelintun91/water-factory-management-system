@@ -5,8 +5,11 @@ import {
   bottleCountStatusLabel,
   canDeleteFleetEventKind,
   evaluateBlindBottleCount,
+  filterFleetEvents,
   isBottleCountStale,
+  isPreOpeningFleetEvent,
   parseNonNegativeInt,
+  previewFleetEventImpact,
   previewOpeningFleet,
   summarizePausedHolding,
 } from '../../src/lib/bottleCount'
@@ -114,6 +117,81 @@ describe('bottleCount helpers', () => {
       expect(canDeleteFleetEventKind('opening')).toBe(false)
       expect(canDeleteFleetEventKind('agent_damage_loss')).toBe(false)
       expect(canDeleteFleetEventKind('closeout_missing')).toBe(false)
+    })
+  })
+
+  describe('Fix Pack K helpers (pre-opening, impact preview, filters)', () => {
+    it('detects pre-opening events deterministically via seq and falls back to timestamp', () => {
+      const opening = { seq: 656, created_at: '2026-12-24T05:00:00Z' }
+      expect(
+        isPreOpeningFleetEvent(
+          { kind: 'agent_damage_loss', seq: 655, created_at: '2026-12-24T05:00:00Z' },
+          opening,
+        ),
+      ).toBe(true)
+      expect(
+        isPreOpeningFleetEvent(
+          { kind: 'opening', seq: 656, created_at: '2026-12-24T05:00:00Z' },
+          opening,
+        ),
+      ).toBe(false)
+      expect(
+        isPreOpeningFleetEvent(
+          { kind: 'purchase', seq: 657, created_at: '2026-12-24T05:00:00Z' },
+          opening,
+        ),
+      ).toBe(false)
+      expect(
+        isPreOpeningFleetEvent(
+          { kind: 'agent_damage_loss', created_at: '2026-11-29T00:00:00Z' },
+          { created_at: '2026-12-24T05:00:00Z' },
+        ),
+      ).toBe(true)
+      expect(
+        isPreOpeningFleetEvent(
+          { kind: 'agent_damage_loss', seq: 1, created_at: '2026-11-29T00:00:00Z' },
+          null,
+        ),
+      ).toBe(false)
+    })
+
+    it('previews purchase and factory_loss stock impact and flags factory stock overflow', () => {
+      expect(previewFleetEventImpact('purchase', 50, 500, 120)).toEqual({
+        signedQty: 50,
+        nextFleetTotal: 550,
+        nextAtFactory: 170,
+        exceedsFactoryStock: false,
+      })
+      expect(previewFleetEventImpact('factory_loss', 20, 500, 120)).toEqual({
+        signedQty: -20,
+        nextFleetTotal: 480,
+        nextAtFactory: 100,
+        exceedsFactoryStock: false,
+      })
+      expect(previewFleetEventImpact('factory_loss', 150, 500, 120)).toEqual({
+        signedQty: -150,
+        nextFleetTotal: 350,
+        nextAtFactory: -30,
+        exceedsFactoryStock: true,
+      })
+    })
+
+    it('filters fleet events by category pill', () => {
+      const sample = [
+        { id: '1', kind: 'opening' as const },
+        { id: '2', kind: 'purchase' as const },
+        { id: '3', kind: 'factory_loss' as const },
+        { id: '4', kind: 'agent_damage_loss' as const },
+        { id: '5', kind: 'agent_loss_waived' as const },
+        { id: '6', kind: 'closeout_missing' as const },
+        { id: '7', kind: 'count_writeoff' as const },
+        { id: '8', kind: 'count_surplus' as const },
+      ]
+      expect(filterFleetEvents(sample, 'all')).toHaveLength(8)
+      expect(filterFleetEvents(sample, 'purchase').map((e) => e.id)).toEqual(['2'])
+      expect(filterFleetEvents(sample, 'factory_loss').map((e) => e.id)).toEqual(['3'])
+      expect(filterFleetEvents(sample, 'agent_damage_loss').map((e) => e.id)).toEqual(['4', '5', '6'])
+      expect(filterFleetEvents(sample, 'count_adjust').map((e) => e.id)).toEqual(['1', '7', '8'])
     })
   })
 })

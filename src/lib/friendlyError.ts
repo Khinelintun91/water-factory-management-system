@@ -54,6 +54,9 @@ const BURMESE_BODY_CODES = [
   'writeoff_exceeds_debt',
   'invalid_date_range',
   'agent_required',
+  'pre_opening_delete_blocked',
+  'invalid_fleet_kind',
+  'invalid_qty',
 ] as const
 
 function rawMessage(err: unknown): string {
@@ -115,19 +118,37 @@ export function friendlyError(err: unknown): string {
   if (msg.includes('damage_qty_exceeds_held'))
     return 'ကိုယ်စားလှယ် ကိုင်ထားဗူးထက် ပိုများနေပါတယ်'
 
-  // Bottle stock (migration 0053)
+  // Bottle stock (migrations 0053 + 0069)
   if (msg.includes('closeout_missing_owner_only'))
     return 'ပျောက်ဗူးရှိသော စာရင်းပိတ်ခြင်းကို ပိုင်ရှင်သာ လုပ်ဆောင်နိုင်ပါသည်'
   if (msg.includes('already_initialized'))
     return 'ဗူးစတော့ စတင်သတ်မှတ်ပြီးသား ဖြစ်ပါတယ်'
   if (msg.includes('stock_not_initialized'))
     return 'ဗူးစတော့ စတင်သတ်မှတ်ချက် အရင်ထည့်ပါ'
-  if (msg.includes('opening_delete_blocked'))
+  if (msg.includes('opening_delete_blocked') && !msg.includes('pre_opening_delete_blocked'))
     return 'နောက်ဆက်တွဲ မှတ်တမ်းများ ရှိနေပြီဖြစ်၍ စတင်သတ်မှတ်ချက်ကို ဖျက်၍ မရပါ'
   if (msg.includes('fleet_damage_cascade_only'))
     return 'ပျက်စီးမှု မှတ်တမ်းကို မူရင်းနေရာမှ ဖျက်မှသာ ဤစာရင်း ပယ်ဖျက်ပါမည်'
   if (msg.includes('fleet_closeout_immutable'))
     return 'လုပ်ငန်းပိတ် ပျောက်ဗူး မှတ်တမ်းကို ဖျက်၍ မရပါ'
+  if (msg.includes('invalid_count'))
+    return 'အပြည့် နှင့် ဗူးခွံ အရေအတွက် မှန်ကန်စွာ ထည့်ပါ'
+  if (msg.includes('invalid_opening_qty'))
+    return 'စက်ရုံပိုင် စုစုပေါင်း ဗူးအရေအတွက် 0 ထက် ကြီးရပါမယ်'
+  if (msg.includes('count_not_resolvable'))
+    return 'ဒီ ရေတွက်မှု မှတ်တမ်းကို ဖြေရှင်း၍ မရပါ'
+  if (msg.includes('count_diff_not_negative'))
+    return 'လျော့ဗူး မဟုတ်သဖြင့် စာရင်းလျှော့၍ မရပါ'
+  if (msg.includes('count_diff_not_positive'))
+    return 'ပိုဗူး မဟုတ်သဖြင့် အပိုစာရင်းညှိ၍ မရပါ'
+  if (msg.includes('fleet_opening_rpc_only'))
+    return 'စတင်သတ်မှတ်ချက်ကို ဗူးလက်ကျန် စာမျက်နှာမှသာ ထည့်သွင်းနိုင်ပါသည်'
+  if (msg.includes('fleet_damage_trigger_only'))
+    return 'ကိုယ်စားလှယ် ဗူးပျက်စီး မှတ်တမ်းကို ကိုယ်စားလှယ် ပျက်စီးမှု စာမျက်နှာမှသာ ထည့်သွင်းနိုင်ပါသည်'
+  if (msg.includes('fleet_closeout_only'))
+    return 'လုပ်ငန်းပိတ် ပျောက်ဗူး မှတ်တမ်းကို စာရင်းပိတ် လုပ်ငန်းစဉ်မှသာ ထည့်သွင်းနိုင်ပါသည်'
+  if (msg.includes('fleet_count_resolve_only'))
+    return 'ရေတွက်မှု ကွာဟချက် ဖြေရှင်းမှုကို ရေတွက်မှု စာမျက်နှာမှသာ လုပ်ဆောင်နိုင်ပါသည်'
   if (
     (msg.includes('reason_required') &&
       !msg.includes('change_reason_required') &&
@@ -257,7 +278,9 @@ export function friendlyError(err: unknown): string {
     msg.includes('user_not_found') ||
     msg.includes('entry_not_found') ||
     msg.includes('payment_not_found') ||
-    msg.includes('expense_not_found')
+    msg.includes('expense_not_found') ||
+    msg.includes('count_not_found') ||
+    msg.includes('fleet_event_not_found')
   )
     return NOT_FOUND
 
