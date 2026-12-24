@@ -550,25 +550,29 @@ export default function AgentsPage() {
               </svg>
             </span>
           </span>
-          <span className="block space-y-1.5">
-            <span className={`block text-xs ${tier.faint}`}>
-              {out !== null && out < 0 ? 'ပိုပေးထားငွေ' : 'ရရန်ကျန်'}
+          <span className="block w-full space-y-1.5">
+            <span className="flex items-center justify-between gap-3">
+              <span className="min-w-0">
+                <span className={`block text-xs ${tier.faint}`}>
+                  {out !== null && out < 0 ? 'ပိုပေးထားငွေ' : 'ရရန်ကျန်'}
+                </span>
+                <span className="block text-[28px] font-bold leading-[1.3] tabular-nums">
+                  {out === null ? '—' : formatMMK(Math.abs(out))}
+                </span>
+              </span>
+              <span
+                aria-hidden="true"
+                className={`pointer-events-none shrink-0 opacity-25 ${tier.text}`}
+              >
+                <svg width="52" height="36" viewBox="0 0 52 36" fill="none">
+                  <circle cx="18" cy="18" r="15" stroke="currentColor" strokeWidth="2" />
+                  <circle cx="34" cy="18" r="15" stroke="currentColor" strokeWidth="2" />
+                </svg>
+              </span>
             </span>
-            <span className="block text-[28px] font-bold leading-[1.3] tabular-nums">
-              {out === null ? '—' : formatMMK(Math.abs(out))}
-            </span>
-            <span className={`block text-xs ${tier.sub}`}>
+            <span className={`block w-full text-xs ${tier.sub}`}>
               ကိုင်ထားဗူး {heldText} · အပေါင်ငွေ/ဗူး {formatMMK(a.deposit_per_bottle)}
             </span>
-          </span>
-          <span
-            aria-hidden="true"
-            className={`pointer-events-none absolute bottom-4 right-4 opacity-25 ${tier.text}`}
-          >
-            <svg width="52" height="36" viewBox="0 0 52 36" fill="none">
-              <circle cx="18" cy="18" r="15" stroke="currentColor" strokeWidth="2" />
-              <circle cx="34" cy="18" r="15" stroke="currentColor" strokeWidth="2" />
-            </svg>
           </span>
         </button>
 
@@ -579,7 +583,7 @@ export default function AgentsPage() {
           className={`grid transition-[grid-template-rows] duration-300 ease-out motion-reduce:transition-none ${isOpen ? '[grid-template-rows:1fr]' : '[grid-template-rows:0fr]'}`}
         >
           <div className="min-h-0 overflow-hidden">
-            <div className="rounded-b-2xl border border-t-0 border-stone-200/90 bg-white p-4 shadow-card dark:border-neutral-800 dark:bg-neutral-900">
+            <div className="glass-surface rounded-b-2xl border border-t-0 p-4">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0 text-sm text-stone-500 dark:text-neutral-400">
                   ဖုန်း: {a.phone ?? '—'}

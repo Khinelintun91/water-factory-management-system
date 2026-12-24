@@ -416,29 +416,35 @@ export default function MyPage() {
                 {formatMMK(Math.abs(faceOutstanding))}
               </span>
             </span>
-            <span className="block space-y-1.5">
-              <span className={`block text-xs ${faceTier.faint}`}>{faceOutstanding < 0 ? 'ပိုပေးထားငွေ' : 'ကျန်ကြွေ'}</span>
-              <span className="block text-[28px] font-bold leading-[1.3] tabular-nums">
-                {formatMMK(Math.abs(faceOutstanding))}
+            <span className="block w-full space-y-1.5">
+              <span className="flex items-center justify-between gap-3">
+                <span className="min-w-0">
+                  <span className={`block text-xs ${faceTier.faint}`}>
+                    {faceOutstanding < 0 ? 'ပိုပေးထားငွေ' : 'ကျန်ကြွေ'}
+                  </span>
+                  <span className="block text-[28px] font-bold leading-[1.3] tabular-nums">
+                    {formatMMK(Math.abs(faceOutstanding))}
+                  </span>
+                </span>
+                <span
+                  aria-hidden="true"
+                  className={`pointer-events-none shrink-0 opacity-25 ${faceTier.text}`}
+                >
+                  <svg width="52" height="36" viewBox="0 0 52 36" fill="none">
+                    <circle cx="18" cy="18" r="15" stroke="currentColor" strokeWidth="2" />
+                    <circle cx="34" cy="18" r="15" stroke="currentColor" strokeWidth="2" />
+                  </svg>
+                </span>
               </span>
               {faceOutstanding > 0 && damageTotal > 0 && faceOutstanding - damageTotal > 0 && (
-                <span className={`block text-xs ${faceTier.sub}`}>
+                <span className={`block w-full text-xs ${faceTier.sub}`}>
                   ကျသင့်ငွေကြွေး {formatMMK(faceOutstanding - damageTotal)} + ပျက်စီးမှု{' '}
                   {formatMMK(damageTotal)}
                 </span>
               )}
-              <span className={`block text-xs ${faceTier.sub}`}>
+              <span className={`block w-full text-xs ${faceTier.sub}`}>
                 ကျသင့်ငွေ {formatMMK(salesTotal)} · ပေးချေပြီး {formatMMK(collectedTotal)}
               </span>
-            </span>
-            <span
-              aria-hidden="true"
-              className={`pointer-events-none absolute bottom-4 right-4 opacity-25 ${faceTier.text}`}
-            >
-              <svg width="52" height="36" viewBox="0 0 52 36" fill="none">
-                <circle cx="18" cy="18" r="15" stroke="currentColor" strokeWidth="2" />
-                <circle cx="34" cy="18" r="15" stroke="currentColor" strokeWidth="2" />
-              </svg>
             </span>
           </div>
           <p className="mt-1.5 px-0.5 text-xs text-stone-500 dark:text-neutral-400">
