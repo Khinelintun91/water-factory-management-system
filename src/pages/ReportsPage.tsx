@@ -1,5 +1,27 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import { Link } from 'react-router-dom'
+import {
+  AlertTriangle,
+  Banknote,
+  BarChart3,
+  Clock,
+  Download,
+  HandCoins,
+  Printer,
+  ReceiptText,
+  TrendingDown,
+  TrendingUp,
+  Wallet,
+} from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../lib/supabase'
 import { friendlyError } from '../lib/friendlyError'
@@ -27,6 +49,7 @@ import {
   type TrendRow,
   type WriteOffLite,
 } from '../lib/reportsHelpers'
+import { ICON_STROKE, WaterBottle20LIcon } from '../components/icons'
 import { MoneyInput } from '../components/MoneyInput'
 import MonthLockCard from '../components/MonthLockCard'
 import {
@@ -131,18 +154,18 @@ const BRIEF_SEVERITY: Record<
 > = {
   high: {
     label: 'အရေးကြီး',
-    rowCls: 'border-red-300 bg-red-50 dark:border-red-800 dark:bg-red-950/30',
-    badgeCls: 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300',
+    rowCls: 'border-red-300/80 bg-red-50/85 dark:border-red-500/35 dark:bg-red-950/40',
+    badgeCls: 'bg-red-100 text-red-700 dark:bg-red-950/70 dark:text-red-300',
   },
   warn: {
     label: 'သတိပေးချက်',
-    rowCls: 'border-accent-300 bg-accent-50 dark:border-accent-800 dark:bg-amber-950/30',
-    badgeCls: 'bg-accent-100 text-accent-800 dark:bg-amber-900 dark:text-amber-200',
+    rowCls: 'border-amber-300/80 bg-amber-50/85 dark:border-amber-500/35 dark:bg-amber-950/40',
+    badgeCls: 'bg-amber-100 text-amber-800 dark:bg-amber-900/70 dark:text-amber-200',
   },
   info: {
     label: 'အချက်အလက်',
-    rowCls: 'border-stone-200 bg-stone-50 dark:border-neutral-800 dark:bg-neutral-800/40',
-    badgeCls: 'bg-stone-200 text-stone-700 dark:bg-neutral-800 dark:text-neutral-300',
+    rowCls: 'border-sky-200/80 bg-sky-50/70 dark:border-sky-300/20 dark:bg-slate-800/55',
+    badgeCls: 'bg-sky-100 text-sky-800 dark:bg-sky-900/60 dark:text-sky-200',
   },
 }
 
@@ -648,21 +671,90 @@ export default function ReportsPage() {
       ? `ငွေသား ${formatMMK(report.collectedCash)} · ဒစ်ဂျစ်တယ် ${formatMMK(report.collectedDigital)}`
       : undefined
 
-  const cards: { label: string; value: number; sub?: string; highlight?: boolean }[] = [
-    { label: 'ကျသင့်ငွေ', value: report.sales },
-    { label: 'ပျက်စီးကြေး', value: report.damageCharges },
-    { label: 'ကောက်ခံရငွေ', value: report.collected, sub: collectedSub },
-    { label: 'ကြွေးကျန်', value: report.receivable },
+  const cards: {
+    label: string
+    value: number
+    sub?: string
+    highlight?: boolean
+    icon: ReactNode
+    iconCls?: string
+  }[] = [
+    {
+      label: 'ကျသင့်ငွေ',
+      value: report.sales,
+      icon: <BarChart3 className="h-4 w-4" strokeWidth={ICON_STROKE} />,
+    },
+    {
+      label: 'ပျက်စီးကြေး',
+      value: report.damageCharges,
+      icon: <AlertTriangle className="h-4 w-4" strokeWidth={ICON_STROKE} />,
+      iconCls: 'bg-amber-100/90 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300',
+    },
+    {
+      label: 'ကောက်ခံရငွေ',
+      value: report.collected,
+      sub: collectedSub,
+      icon: <Banknote className="h-4 w-4" strokeWidth={ICON_STROKE} />,
+      iconCls: 'bg-emerald-100/90 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300',
+    },
+    {
+      label: 'ကြွေးကျန်',
+      value: report.receivable,
+      icon: <Wallet className="h-4 w-4" strokeWidth={ICON_STROKE} />,
+      iconCls:
+        report.receivable > 0
+          ? 'bg-red-100/90 text-red-700 dark:bg-red-950/60 dark:text-red-300'
+          : undefined,
+    },
     // Agents who overpaid: floored receivable minus raw open-agent ledger net
     // equals total advance credit held by the factory (closed agents excluded).
-    { label: 'ပိုပေးထားငွေ', value: report.receivable - report.receivableRaw },
-    { label: 'အသုံးစရိတ်', value: report.expenseTotal },
-    { label: 'လစာ', value: report.payroll },
-    { label: 'လျော်ကြေး/စွန့်ပစ်', value: report.writeOffs },
-    { label: 'ဗူးမအပ်၍ ရငွေ', value: report.forfeitureIncome },
-    { label: 'အပေါင် စုစုပေါင်း', value: report.depositLiability },
-    { label: 'ပြန်အမ်းပြီး', value: report.refunds },
-    { label: 'အမြတ်', value: report.profit, highlight: true },
+    {
+      label: 'ပိုပေးထားငွေ',
+      value: report.receivable - report.receivableRaw,
+      icon: <Banknote className="h-4 w-4" strokeWidth={ICON_STROKE} />,
+      iconCls: 'bg-teal-100/90 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300',
+    },
+    {
+      label: 'အသုံးစရိတ်',
+      value: report.expenseTotal,
+      icon: <ReceiptText className="h-4 w-4" strokeWidth={ICON_STROKE} />,
+      iconCls: 'bg-amber-100/90 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300',
+    },
+    {
+      label: 'လစာ',
+      value: report.payroll,
+      icon: <HandCoins className="h-4 w-4" strokeWidth={ICON_STROKE} />,
+      iconCls: 'bg-indigo-100/90 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300',
+    },
+    {
+      label: 'လျော်ကြေး/စွန့်ပစ်',
+      value: report.writeOffs,
+      icon: <AlertTriangle className="h-4 w-4" strokeWidth={ICON_STROKE} />,
+      iconCls: 'bg-rose-100/90 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300',
+    },
+    {
+      label: 'ဗူးမအပ်၍ ရငွေ',
+      value: report.forfeitureIncome,
+      icon: <WaterBottle20LIcon className="h-4 w-4" />,
+      iconCls: 'bg-cyan-100/90 text-cyan-700 dark:bg-cyan-950/60 dark:text-cyan-300',
+    },
+    {
+      label: 'အပေါင် စုစုပေါင်း',
+      value: report.depositLiability,
+      icon: <WaterBottle20LIcon className="h-4 w-4" />,
+    },
+    {
+      label: 'ပြန်အမ်းပြီး',
+      value: report.refunds,
+      icon: <Banknote className="h-4 w-4" strokeWidth={ICON_STROKE} />,
+      iconCls: 'bg-slate-200/80 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
+    },
+    {
+      label: 'အမြတ်',
+      value: report.profit,
+      highlight: true,
+      icon: <TrendingUp className="h-4 w-4" strokeWidth={ICON_STROKE} />,
+    },
   ]
   const maxCat = Math.max(1, ...report.byCategory.map((c) => c.total))
 
@@ -672,7 +764,7 @@ export default function ReportsPage() {
         title="အစီရင်ခံစာများ"
         subtitle="ကာလအလိုက် ကျသင့်ငွေ၊ စရိတ်၊ လစာနှင့် အမြတ် ကြည့်ရန်"
       />
-      <p className="text-sm text-stone-500 dark:text-neutral-400">
+      <p className="text-sm text-slate-600 dark:text-slate-400">
         ရွေးထားတဲ့ ကာလအတွင်း ကျသင့်ငွေ၊ ကောက်ခံမှု၊ စရိတ်၊ လစာ နဲ့ အမြတ်ကို ဒီနေရာမှာ
         ကြည့်နိုင်ပါတယ်။
       </p>
@@ -685,7 +777,7 @@ export default function ReportsPage() {
               type="checkbox"
               checked={focusDispute}
               onChange={(e) => setFocusDispute(e.target.checked)}
-              className="h-5 w-5 accent-brand-700"
+              className="h-5 w-5 accent-sky-600"
             />
             အငြင်းပွားမှု
           </label>
@@ -694,7 +786,7 @@ export default function ReportsPage() {
               type="checkbox"
               checked={focusDebt}
               onChange={(e) => setFocusDebt(e.target.checked)}
-              className="h-5 w-5 accent-brand-700"
+              className="h-5 w-5 accent-sky-600"
             />
             ကြွေး
           </label>
@@ -703,7 +795,7 @@ export default function ReportsPage() {
               type="checkbox"
               checked={focusSales}
               onChange={(e) => setFocusSales(e.target.checked)}
-              className="h-5 w-5 accent-brand-700"
+              className="h-5 w-5 accent-sky-600"
             />
             ကျသင့်ငွေ
           </label>
@@ -711,7 +803,7 @@ export default function ReportsPage() {
         {loading ? (
           <LoadingState />
         ) : loadErr && !reportData ? (
-          <p className="text-sm text-red-600">{loadErr}</p>
+          <p className="text-sm text-red-600 dark:text-red-400">{loadErr}</p>
         ) : briefItems.length === 0 ? (
           <div
             className={`flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-sm ${BRIEF_SEVERITY.info.rowCls}`}
@@ -724,7 +816,7 @@ export default function ReportsPage() {
             </span>
           </div>
         ) : briefVisible.length === 0 ? (
-          <p className="text-sm text-stone-500 dark:text-neutral-400">
+          <p className="text-sm text-slate-600 dark:text-slate-400">
             ရွေးထားသော အုပ်စုများတွင် ပြစရာ မရှိပါ
           </p>
         ) : (
@@ -748,16 +840,26 @@ export default function ReportsPage() {
 
       <Card className="space-y-3 print:hidden">
         <div className="flex flex-wrap gap-2">
-          {QUICK_PRESETS.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              onClick={() => onQuickPreset(p.id)}
-              className="inline-flex min-h-[44px] items-center rounded-full bg-stone-100 px-3.5 text-sm font-medium text-stone-700 transition hover:bg-stone-200 active:scale-[0.98] dark:bg-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-700"
-            >
-              {p.label}
-            </button>
-          ))}
+          {QUICK_PRESETS.map((p) => {
+            const presetRange = computeQuickRange(p.id, today)
+            const isActive =
+              applied.from === presetRange.from && applied.to === presetRange.to
+            return (
+              <button
+                key={p.id}
+                type="button"
+                aria-pressed={isActive}
+                onClick={() => onQuickPreset(p.id)}
+                className={`inline-flex min-h-[44px] items-center rounded-full border px-3.5 text-sm font-medium transition active:scale-[0.98] ${
+                  isActive
+                    ? 'brand-gradient border-transparent text-white shadow-sm'
+                    : 'glass-surface text-slate-700 hover:bg-sky-50/70 dark:text-slate-200 dark:hover:bg-slate-800/60'
+                }`}
+              >
+                {p.label}
+              </button>
+            )
+          })}
         </div>
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           <Field label="ရက်စ မှ">
@@ -784,7 +886,7 @@ export default function ReportsPage() {
           </Field>
         </div>
         {rangeErr && (
-          <p className="text-sm text-red-600" role="alert">
+          <p className="text-sm text-red-600 dark:text-red-400" role="alert">
             {rangeErr}
           </p>
         )}
@@ -796,9 +898,17 @@ export default function ReportsPage() {
             onClick={exportExcel}
             disabled={exporting || loading || !hasData}
           >
-            Excel ထုတ်ရန်
+            <span className="inline-flex items-center gap-1.5">
+              <Download className="h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+              <span>Excel ထုတ်ရန်</span>
+            </span>
           </SecondaryButton>
-          <SecondaryButton onClick={() => window.print()}>ပုံနှိပ်ရန်</SecondaryButton>
+          <SecondaryButton onClick={() => window.print()}>
+            <span className="inline-flex items-center gap-1.5">
+              <Printer className="h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+              <span>ပုံနှိပ်ရန်</span>
+            </span>
+          </SecondaryButton>
         </div>
       </Card>
 
@@ -826,10 +936,24 @@ export default function ReportsPage() {
                 <div
                   key={c.label}
                   className={`col-span-2 rounded-2xl p-4 text-white shadow-card md:col-span-3 lg:col-span-1 ${
-                    c.value < 0 ? 'bg-red-700' : 'bg-brand-700'
+                    c.value < 0
+                      ? 'bg-gradient-to-br from-red-600 to-rose-700'
+                      : 'brand-gradient'
                   }`}
                 >
-                  <div className="text-sm opacity-90">{c.label}</div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="text-sm font-medium opacity-95">{c.label}</div>
+                    <span
+                      aria-hidden="true"
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white/20 text-white"
+                    >
+                      {c.value < 0 ? (
+                        <TrendingDown className="h-4 w-4" strokeWidth={ICON_STROKE} />
+                      ) : (
+                        c.icon
+                      )}
+                    </span>
+                  </div>
                   <div className="mt-1 text-xl font-bold tabular-nums">{formatMMK(c.value)}</div>
                 </div>
               ) : (
@@ -838,6 +962,8 @@ export default function ReportsPage() {
                   label={c.label}
                   value={formatMMK(c.value)}
                   sub={c.sub}
+                  icon={c.icon}
+                  iconCls={c.iconCls}
                   tone={c.label === 'ကြွေးကျန်' && c.value > 0 ? 'danger' : 'default'}
                 />
               ),
@@ -852,16 +978,16 @@ export default function ReportsPage() {
                   <span>{c.name}</span>
                   <span className="font-medium tabular-nums">{formatMMK(c.total)}</span>
                 </div>
-                <div className="mt-1 h-2 rounded-full bg-stone-200 dark:bg-neutral-800">
+                <div className="mt-1 h-2 overflow-hidden rounded-full bg-sky-100/90 dark:bg-slate-800">
                   <div
-                    className="h-2 rounded-full bg-brand-600"
+                    className="brand-gradient h-2 rounded-full"
                     style={{ width: `${Math.round((c.total / maxCat) * 100)}%` }}
                   />
                 </div>
               </div>
             ))}
             {report.byCategory.length === 0 && (
-              <p className="text-sm text-stone-500 dark:text-neutral-400">ဒီကာလအတွင်း အသုံးစရိတ် မရှိပါ</p>
+              <p className="text-sm text-slate-600 dark:text-slate-400">ဒီကာလအတွင်း အသုံးစရိတ် မရှိပါ</p>
             )}
           </Card>
 
@@ -874,6 +1000,18 @@ export default function ReportsPage() {
                   label={BUCKET_LABELS[b]}
                   value={formatMMK(report.aging[b])}
                   tone={b === 'd60p' && report.aging[b] > 0 ? 'danger' : 'default'}
+                  icon={
+                    b === 'd60p' ? (
+                      <AlertTriangle className="h-4 w-4" strokeWidth={ICON_STROKE} />
+                    ) : (
+                      <Clock className="h-4 w-4" strokeWidth={ICON_STROKE} />
+                    )
+                  }
+                  iconCls={
+                    b === 'd60' && report.aging[b] > 0
+                      ? 'bg-amber-100/90 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                      : undefined
+                  }
                 />
               ))}
             </div>
@@ -888,7 +1026,7 @@ export default function ReportsPage() {
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="border-b border-stone-200 text-left text-stone-500 dark:border-neutral-800 dark:text-neutral-400">
+                    <tr className="border-b border-sky-200/70 text-left text-slate-600 dark:border-sky-300/15 dark:text-slate-300">
                       <th className="py-2 pr-2 font-medium">ကိုယ်စားလှယ်</th>
                       <th className="py-2 pr-2 font-medium">ရက်စွဲ</th>
                       <th className="py-2 pr-2 text-right font-medium">ရက်</th>
@@ -897,7 +1035,7 @@ export default function ReportsPage() {
                   </thead>
                   <tbody>
                     {report.agingRows.map((r, i) => (
-                      <tr key={i} className="border-b border-stone-100 last:border-0 dark:border-neutral-800/70">
+                      <tr key={i} className="border-b border-sky-100/80 last:border-0 dark:border-sky-300/10">
                         <td className="py-2 pr-2">{r.agent}</td>
                         <td className="py-2 pr-2 whitespace-nowrap">{r.date}</td>
                         <td className="py-2 pr-2 text-right tabular-nums">{r.days}</td>
@@ -906,7 +1044,7 @@ export default function ReportsPage() {
                     ))}
                     {report.agingRows.length === 0 && (
                       <tr>
-                        <td colSpan={4} className="py-2 text-stone-500 dark:text-neutral-400">
+                        <td colSpan={4} className="py-2 text-slate-600 dark:text-slate-400">
                           ကြွေးကျန် မရှိပါ
                         </td>
                       </tr>
@@ -922,7 +1060,7 @@ export default function ReportsPage() {
             <div className="overflow-x-auto">
               <table className="w-full min-w-[660px] text-sm">
                 <thead>
-                  <tr className="border-b border-stone-200 text-left text-stone-500 dark:border-neutral-800 dark:text-neutral-400">
+                  <tr className="border-b border-sky-200/70 text-left text-slate-600 dark:border-sky-300/15 dark:text-slate-300">
                     <th className="py-2 pr-2 font-medium">အမည်</th>
                     <th className="py-2 pr-2 text-right font-medium">ကျသင့်ငွေ</th>
                     <th className="py-2 pr-2 text-right font-medium">ပျက်စီးကြေး</th>
@@ -935,12 +1073,12 @@ export default function ReportsPage() {
                 </thead>
                 <tbody>
                   {report.perAgent.map((a) => (
-                    <tr key={a.id} className="border-b border-stone-100 last:border-0 dark:border-neutral-800/70">
+                    <tr key={a.id} className="border-b border-sky-100/80 last:border-0 dark:border-sky-300/10">
                       <td className="py-2 pr-2 font-medium">
                         {a.deleted ? (
                           <span>
                             {a.name}
-                            <span className="ml-1 text-xs text-red-600">(ဖျက်ပြီး)</span>
+                            <span className="ml-1 text-xs text-red-600 dark:text-red-400">(ဖျက်ပြီး)</span>
                           </span>
                         ) : (
                           <Link
@@ -949,7 +1087,7 @@ export default function ReportsPage() {
                           >
                             {a.name}
                             {a.closed && (
-                              <span className="ml-1 text-xs text-stone-400 dark:text-neutral-500">
+                              <span className="ml-1 text-xs text-slate-500 dark:text-slate-400">
                                 (ပိတ်ပြီး)
                               </span>
                             )}
@@ -975,7 +1113,7 @@ export default function ReportsPage() {
                   ))}
                   {report.perAgent.length === 0 && (
                     <tr>
-                      <td colSpan={8} className="py-2 text-stone-500 dark:text-neutral-400">
+                      <td colSpan={8} className="py-2 text-slate-600 dark:text-slate-400">
                         ကိုယ်စားလှယ် မရှိသေးပါ
                       </td>
                     </tr>
@@ -988,14 +1126,14 @@ export default function ReportsPage() {
           <Card className="space-y-3">
             <div>
               <CardTitle>ဝန်ထမ်းအလိုက် စွမ်းဆောင်ရည်</CardTitle>
-              <p className="mt-1 text-xs text-stone-500 dark:text-neutral-400">
+              <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
                 လက်ခံသူ (received_by) အလိုက် ပေါင်းပြထားသည် · KBZPay/WavePay/ဘဏ် ငွေများသည် စက်ရုံအကောင့်ထဲ တိုက်ရိုက်ဝင်ပါသည်
               </p>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[660px] text-sm">
                 <thead>
-                  <tr className="border-b border-stone-200 text-left text-stone-500 dark:border-neutral-800 dark:text-neutral-400">
+                  <tr className="border-b border-sky-200/70 text-left text-slate-600 dark:border-sky-300/15 dark:text-slate-300">
                     <th className="py-2 pr-2 font-medium">ဝန်ထမ်း</th>
                     <th className="py-2 pr-2 text-right font-medium">ပို့ဗူး</th>
                     <th className="py-2 pr-2 text-right font-medium">ပို့ချိန် ငွေသား</th>
@@ -1006,7 +1144,7 @@ export default function ReportsPage() {
                 </thead>
                 <tbody>
                   {employeePerf.map((r) => (
-                    <tr key={r.id} className="border-b border-stone-100 last:border-0 dark:border-neutral-800/70">
+                    <tr key={r.id} className="border-b border-sky-100/80 last:border-0 dark:border-sky-300/10">
                       <td className="py-2 pr-2 font-medium">
                         {profileNameById.get(r.id) ?? 'အခြား ဝန်ထမ်း'}
                       </td>
@@ -1015,7 +1153,7 @@ export default function ReportsPage() {
                       <td className="py-2 pr-2 text-right tabular-nums">
                         {formatMMK(r.debtCash ?? r.debtCollected)}
                       </td>
-                      <td className="py-2 pr-2 text-right tabular-nums text-stone-500 dark:text-neutral-400">
+                      <td className="py-2 pr-2 text-right tabular-nums text-slate-600 dark:text-slate-400">
                         {formatMMK(r.debtDigital ?? 0)}
                       </td>
                       <td className="py-2 text-right font-semibold tabular-nums">
@@ -1025,7 +1163,7 @@ export default function ReportsPage() {
                   ))}
                   {employeePerf.length === 0 && (
                     <tr>
-                      <td colSpan={6} className="py-2 text-stone-500 dark:text-neutral-400">
+                      <td colSpan={6} className="py-2 text-slate-600 dark:text-slate-400">
                         မှတ်တမ်း မရှိပါ
                       </td>
                     </tr>
@@ -1089,7 +1227,7 @@ export default function ReportsPage() {
               </Field>
             </div>
             {selectedWoAgent && selectedWoDebt !== null && (
-              <p className="text-sm text-stone-600 tabular-nums dark:text-neutral-300">
+              <p className="text-sm text-slate-600 tabular-nums dark:text-slate-300">
                 လက်ရှိ ကြွေးကျန်:{' '}
                 <span className={selectedWoDebt > 0 ? 'font-bold text-red-600 dark:text-red-400' : 'font-semibold'}>
                   {selectedWoDebt > 0 ? formatMMK(selectedWoDebt) : 'ကြွေးကျန် မရှိပါ'}
@@ -1097,7 +1235,7 @@ export default function ReportsPage() {
               </p>
             )}
             {woMsg && (
-              <p className="text-sm text-red-600" role="alert">
+              <p className="text-sm text-red-600 dark:text-red-400" role="alert">
                 {woMsg}
               </p>
             )}
@@ -1112,9 +1250,10 @@ export default function ReportsPage() {
               </PrimaryButton>
             ) : (
               selectedWoAgent && (
-                <div className="space-y-2 rounded-2xl border-2 border-red-400 bg-red-50/70 p-4 text-sm dark:border-red-800 dark:bg-red-950/30">
-                  <div className="text-base font-bold text-red-800 dark:text-red-200">
-                    ကြွေးပယ်ဖျက် အတည်ပြုပါ
+                <div className="space-y-2 rounded-2xl border-2 border-red-400/80 bg-red-50/80 p-4 text-sm backdrop-blur-md dark:border-red-500/45 dark:bg-red-950/35">
+                  <div className="flex items-center gap-2 text-base font-bold text-red-800 dark:text-red-200">
+                    <AlertTriangle className="h-5 w-5 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+                    <span>ကြွေးပယ်ဖျက် အတည်ပြုပါ</span>
                   </div>
                   <p className="leading-relaxed">
                     <span className="font-semibold">{selectedWoAgent.name}</span> ၏ ကြွေးကျန်ထဲမှ{' '}
@@ -1153,7 +1292,7 @@ export default function ReportsPage() {
             <div className="overflow-x-auto">
               <table className="w-full min-w-[560px] text-sm">
                 <thead>
-                  <tr className="border-b border-stone-200 text-left text-stone-500 dark:border-neutral-800 dark:text-neutral-400">
+                  <tr className="border-b border-sky-200/70 text-left text-slate-600 dark:border-sky-300/15 dark:text-slate-300">
                     <th className="py-2 pr-2 font-medium">ရက်စွဲ</th>
                     <th className="py-2 pr-2 font-medium">ကိုယ်စားလှယ်</th>
                     <th className="py-2 pr-2 text-right font-medium">ပမာဏ</th>
@@ -1163,7 +1302,7 @@ export default function ReportsPage() {
                 </thead>
                 <tbody>
                   {rangeWriteOffs.map((w) => (
-                    <tr key={w.id} className="border-b border-stone-100 last:border-0 dark:border-neutral-800/70">
+                    <tr key={w.id} className="border-b border-sky-100/80 last:border-0 dark:border-sky-300/10">
                       <td className="py-2 pr-2 whitespace-nowrap">{w.writeoff_date}</td>
                       <td className="py-2 pr-2 font-medium">{w.agent_name ?? '—'}</td>
                       <td className="py-2 pr-2 text-right tabular-nums">{formatMMK(w.amount)}</td>
@@ -1175,7 +1314,7 @@ export default function ReportsPage() {
                   ))}
                   {rangeWriteOffs.length === 0 && (
                     <tr>
-                      <td colSpan={5} className="py-2 text-stone-500 dark:text-neutral-400">
+                      <td colSpan={5} className="py-2 text-slate-600 dark:text-slate-400">
                         ကြွေးပယ်ဖျက် မှတ်တမ်း မရှိပါ
                       </td>
                     </tr>
@@ -1210,11 +1349,12 @@ export default function ReportsPage() {
                   <button
                     key={c}
                     type="button"
+                    aria-pressed={trendCount === c}
                     onClick={() => setTrendCount(c)}
-                    className={`inline-flex min-h-[44px] items-center rounded-full px-3.5 text-sm font-semibold ${
+                    className={`inline-flex min-h-[44px] items-center rounded-full border px-3.5 text-sm font-semibold transition active:scale-[0.98] ${
                       trendCount === c
-                        ? 'bg-brand-700 text-white'
-                        : 'bg-stone-200 text-stone-700 dark:bg-neutral-800 dark:text-neutral-300'
+                        ? 'brand-gradient border-transparent text-white shadow-sm'
+                        : 'glass-surface text-slate-700 hover:bg-sky-50/70 dark:text-slate-200 dark:hover:bg-slate-800/60'
                     }`}
                   >
                     {c} လ
@@ -1244,20 +1384,25 @@ export default function ReportsPage() {
                     <StatCard
                       label="ယခုလ ကျသင့်ငွေ"
                       value={formatMMK(currentTrendMonth?.sales ?? 0)}
+                      icon={<BarChart3 className="h-4 w-4" strokeWidth={ICON_STROKE} />}
                     />
                     <StatCard
                       label="ယခုလ အမြတ်"
                       value={formatMMK(currentTrendMonth?.profit ?? 0)}
+                      icon={<TrendingUp className="h-4 w-4" strokeWidth={ICON_STROKE} />}
+                      iconCls="bg-emerald-100/90 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
                       sub={
                         momProfit === null ? (
                           '—'
                         ) : momProfit >= 0 ? (
-                          <span className="font-medium text-green-600 dark:text-green-400">
-                            ▲ {momProfit.toFixed(1)}% ပြီးခဲ့သည့်လထက်
+                          <span className="inline-flex items-center gap-1 font-medium text-emerald-600 dark:text-emerald-400">
+                            <TrendingUp className="h-3.5 w-3.5 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+                            <span>{momProfit.toFixed(1)}% ပြီးခဲ့သည့်လထက်</span>
                           </span>
                         ) : (
-                          <span className="font-medium text-red-600 dark:text-red-400">
-                            ▼ {Math.abs(momProfit).toFixed(1)}% ပြီးခဲ့သည့်လထက်
+                          <span className="inline-flex items-center gap-1 font-medium text-red-600 dark:text-red-400">
+                            <TrendingDown className="h-3.5 w-3.5 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+                            <span>{Math.abs(momProfit).toFixed(1)}% ပြီးခဲ့သည့်လထက်</span>
                           </span>
                         )
                       }
@@ -1269,12 +1414,13 @@ export default function ReportsPage() {
                           ? `${bestTrendMonth.month.slice(2, 4)}/${bestTrendMonth.month.slice(5, 7)} · ${bestTrendMonth.profit.toLocaleString('en-US')}`
                           : '—'
                       }
+                      icon={<Banknote className="h-4 w-4" strokeWidth={ICON_STROKE} />}
                     />
                   </div>
                 )}
                 <Suspense
                   fallback={
-                    <div className="h-[300px] animate-pulse rounded-lg bg-stone-100 dark:bg-neutral-800/60" />
+                    <div className="h-[300px] animate-pulse rounded-2xl bg-sky-100/70 dark:bg-slate-800/60" />
                   }
                 >
                   <MonthlyTrendChart
@@ -1287,14 +1433,14 @@ export default function ReportsPage() {
                     }))}
                   />
                 </Suspense>
-                <p className="text-xs text-stone-500 dark:text-neutral-400">
+                <p className="text-xs text-slate-600 dark:text-slate-400">
                   ဝင်ငွေ = ကျသင့်ငွေ + ပျက်စီးကြေး + ဗူးမအပ်၍ ရငွေ · ကုန်ကျငွေ = ကုန်ကျစရိတ် + လစာ/Bonus + ပယ်ဖျက်ငွေ။
                   {!trendYear && ' နောက်ဆုံးလ = "ထိ" ရက်စွဲ ပါဝင်သည့်လ။'}
                 </p>
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead>
-                      <tr className="border-b border-stone-200 text-left text-stone-500 dark:border-neutral-800 dark:text-neutral-400">
+                      <tr className="border-b border-sky-200/70 text-left text-slate-600 dark:border-sky-300/15 dark:text-slate-300">
                         <th className="py-2 pr-2 font-medium">လ</th>
                         <th className="py-2 pr-2 text-right font-medium">ကျသင့်ငွေ</th>
                         <th className="py-2 pr-2 text-right font-medium">ကုန်ကျစရိတ်</th>
@@ -1303,7 +1449,7 @@ export default function ReportsPage() {
                     </thead>
                     <tbody>
                       {displayTrend.map((t) => (
-                        <tr key={t.month} className="border-b border-stone-100 last:border-0 dark:border-neutral-800/70">
+                        <tr key={t.month} className="border-b border-sky-100/80 last:border-0 dark:border-sky-300/10">
                           <td className="py-2 pr-2">{t.month}</td>
                           <td className="py-2 pr-2 text-right tabular-nums">{formatMMK(t.sales)}</td>
                           <td className="py-2 pr-2 text-right tabular-nums">{formatMMK(t.costs)}</td>

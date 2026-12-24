@@ -12,6 +12,15 @@ import {
   sortAgentsNumericByCode,
   validateAgentPhone,
 } from '../lib/agentsHelpers'
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronDown,
+  Plus,
+  Search,
+  XCircle,
+} from 'lucide-react'
+import { ICON_STROKE } from '../components/icons'
 import { MoneyInput } from '../components/MoneyInput'
 import {
   Banner,
@@ -45,8 +54,8 @@ type EditableField = 'default_unit_price' | 'deposit_per_bottle' | 'credit_limit
  * Explicit-confirm inline numeric editor (G12/A4):
  * - NEVER saves on blur.
  * - Uses caret-preserving <MoneyInput /> (>= 44px target).
- * - Shows `old → new` diff with explicit ✓ သိမ်း / ✗ မသိမ်း buttons.
- * - Escape or ✗ restores the stored value.
+ * - Shows `old -> new` diff with explicit Save / Cancel buttons.
+ * - Escape or Cancel restores the stored value.
  */
 function InlineNumber({
   value,
@@ -98,7 +107,7 @@ function InlineNumber({
             cancel()
           }
         }}
-        className="min-h-[44px] w-32 rounded-lg border border-stone-300 px-2.5 py-1.5 text-right text-sm tabular-nums outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/40 dark:border-neutral-700 dark:bg-neutral-900"
+        className="min-h-[44px] w-32 rounded-xl border border-sky-200/80 bg-white/85 px-2.5 py-1.5 text-right text-sm text-slate-900 tabular-nums outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-400/35 dark:border-sky-300/20 dark:bg-slate-900/75 dark:text-slate-100"
       />
       {pendingVal !== null && (
         <div className="flex flex-col items-end gap-1 text-xs">
@@ -111,18 +120,22 @@ function InlineNumber({
               disabled={saving || disabled}
               tabIndex={tabIndex}
               onClick={() => void commit()}
-              className="inline-flex min-h-[44px] items-center rounded-lg bg-brand-600 px-3 text-xs font-semibold text-white transition active:scale-[0.98] disabled:opacity-50"
+              className="brand-gradient inline-flex min-h-[44px] items-center gap-1 rounded-xl px-3 text-xs font-semibold text-white shadow-sm transition active:scale-[0.98] disabled:opacity-50"
             >
-              {saving ? 'သိမ်းနေ…' : '✓ သိမ်း'}
+              {!saving && (
+                <CheckCircle2 className="h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+              )}
+              <span>{saving ? 'သိမ်းနေ…' : 'သိမ်း'}</span>
             </button>
             <button
               type="button"
               disabled={saving}
               tabIndex={tabIndex}
               onClick={cancel}
-              className="inline-flex min-h-[44px] items-center rounded-lg border border-stone-300 bg-white px-3 text-xs font-medium text-stone-700 transition active:scale-[0.98] dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200"
+              className="glass-surface inline-flex min-h-[44px] items-center gap-1 rounded-xl border px-3 text-xs font-medium text-slate-700 transition hover:bg-sky-50/70 active:scale-[0.98] dark:text-slate-200 dark:hover:bg-slate-800/60"
             >
-              ✗ မသိမ်း
+              <XCircle className="h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+              <span>မသိမ်း</span>
             </button>
           </div>
         </div>
@@ -478,8 +491,8 @@ export default function AgentsPage() {
   const displayClosed = closed.filter(matches)
 
   const chipCls =
-    'rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-600 dark:bg-red-950/40 dark:text-red-400'
-  const miniLabel = 'text-xs font-medium text-stone-500 dark:text-neutral-400'
+    'rounded-full border border-red-200/80 bg-red-50/85 px-2 py-0.5 text-xs font-medium text-red-600 dark:border-red-500/30 dark:bg-red-950/40 dark:text-red-400'
+  const miniLabel = 'text-xs font-medium text-slate-600 dark:text-slate-400'
   const miniValue = 'mt-1 text-sm font-bold tabular-nums'
 
   function renderCard(a: AgentRow, idx: number, arr: AgentRow[]) {
@@ -536,18 +549,11 @@ export default function AgentsPage() {
               >
                 {out === null ? '—' : formatAgentsSignedStripBalance(out)}
               </span>
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
+              <ChevronDown
+                strokeWidth={2.2}
                 className={`h-5 w-5 shrink-0 opacity-70 transition-transform ${isOpen ? 'rotate-180' : ''}`}
                 aria-hidden="true"
-              >
-                <path d="m6 9 6 6 6-6" />
-              </svg>
+              />
             </span>
           </span>
           <span className="block w-full space-y-1.5">
@@ -585,7 +591,7 @@ export default function AgentsPage() {
           <div className="min-h-0 overflow-hidden">
             <div className="glass-surface rounded-b-2xl border border-t-0 p-4">
               <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0 text-sm text-stone-500 dark:text-neutral-400">
+                <div className="min-w-0 text-sm text-slate-600 dark:text-slate-400">
                   ဖုန်း: {a.phone ?? '—'}
                   {a.address ? ` · ${a.address}` : ''}
                   {a.closed_at && <span className={`ml-2 ${chipCls}`}>စာရင်းပိတ်ပြီး</span>}
@@ -604,7 +610,7 @@ export default function AgentsPage() {
 
               {/* G13: Explicit confirmation + busy lock for pause/resume */}
               {canManage && !a.closed_at && confirmToggleId === a.id && (
-                <div className="mt-2.5 space-y-2 rounded-xl border border-amber-300 bg-amber-50/70 p-3 text-xs dark:border-amber-800 dark:bg-amber-950/30">
+                <div className="glass-amber mt-2.5 space-y-2 rounded-2xl border border-amber-300/80 p-3.5 text-xs dark:border-amber-500/35">
                   <p className="font-medium">
                     {a.active
                       ? `${a.name} ကို ခဏနားထားမလား? (ရေပို့အသစ် ပိတ်သွားမည်၊ ဗူးခွံပြန်ယူနှင့် ငွေကောက် ဆက်လုပ်နိုင်ပါသည်)`
@@ -641,7 +647,7 @@ export default function AgentsPage() {
                   <Link
                     to={`/agents/${a.id}`}
                     tabIndex={isOpen ? undefined : -1}
-                    className="inline-flex min-h-[44px] items-center rounded-lg bg-brand-50 px-3.5 text-sm font-medium text-brand-700 transition active:scale-[0.98] dark:bg-brand-950/50 dark:text-brand-300"
+                    className="inline-flex min-h-[44px] items-center rounded-xl border border-sky-200/80 bg-sky-50/80 px-3.5 text-sm font-medium text-sky-700 transition hover:bg-sky-100/80 active:scale-[0.98] dark:border-sky-400/20 dark:bg-sky-950/40 dark:text-sky-300 dark:hover:bg-sky-900/50"
                   >
                     အသေးစိတ် စာမျက်နှာ
                   </Link>
@@ -649,7 +655,7 @@ export default function AgentsPage() {
                     <Link
                       to={`/closeout/${a.id}`}
                       tabIndex={isOpen ? undefined : -1}
-                      className="inline-flex min-h-[44px] items-center rounded-lg border border-stone-200 bg-white px-3.5 text-sm font-medium text-stone-700 transition active:scale-[0.98] dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200"
+                      className="glass-surface inline-flex min-h-[44px] items-center rounded-xl border px-3.5 text-sm font-medium text-slate-700 transition hover:bg-sky-50/70 active:scale-[0.98] dark:text-slate-200 dark:hover:bg-slate-800/60"
                     >
                       စာရင်းပိတ်ရန်
                     </Link>
@@ -658,11 +664,11 @@ export default function AgentsPage() {
               )}
 
               <div className="mt-3 grid grid-cols-3 gap-2">
-                <div className="rounded-xl bg-stone-50 p-2.5 dark:bg-neutral-800/70">
+                <div className="rounded-xl border border-sky-200/60 bg-sky-50/55 p-2.5 dark:border-sky-300/15 dark:bg-slate-800/55">
                   <div className={miniLabel}>ကိုင်ထားဗူး</div>
                   <div className={miniValue}>{heldText}</div>
                 </div>
-                <div className="rounded-xl bg-stone-50 p-2.5 dark:bg-neutral-800/70">
+                <div className="rounded-xl border border-sky-200/60 bg-sky-50/55 p-2.5 dark:border-sky-300/15 dark:bg-slate-800/55">
                   <div className={miniLabel}>
                     {out !== null && out < 0 ? 'ပိုပေးထားငွေ' : 'ရရန်ကျန်'}
                   </div>
@@ -678,14 +684,14 @@ export default function AgentsPage() {
                     {out === null ? '—' : formatMMK(Math.abs(out))}
                   </div>
                 </div>
-                <div className="rounded-xl bg-stone-50 p-2.5 dark:bg-neutral-800/70">
+                <div className="rounded-xl border border-sky-200/60 bg-sky-50/55 p-2.5 dark:border-sky-300/15 dark:bg-slate-800/55">
                   <div className={miniLabel}>အပေါင်ငွေ/ဗူး</div>
                   <div className={miniValue}>{formatMMK(a.deposit_per_bottle)}</div>
                 </div>
               </div>
 
               {/* G12: Explicit confirm InlineNumber fields (NO silent blur save) */}
-              <div className="mt-3 space-y-2.5 border-t border-stone-100 pt-3 text-sm dark:border-neutral-800">
+              <div className="mt-3 space-y-2.5 border-t border-sky-100/80 pt-3 text-sm dark:border-sky-300/15">
                 <div className="flex items-start justify-between gap-2">
                   <span className="pt-2.5 opacity-75">ဈေးနှုန်း/ဗူး</span>
                   {canManage && !a.closed_at ? (
@@ -769,18 +775,11 @@ export default function AgentsPage() {
       )}
 
       <div className="relative">
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-          className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-stone-400"
+        <Search
+          strokeWidth={ICON_STROKE}
+          className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400 dark:text-slate-500"
           aria-hidden="true"
-        >
-          <circle cx="11" cy="11" r="7" />
-          <path d="m20.5 20.5-4.6-4.6" />
-        </svg>
+        />
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -792,7 +791,10 @@ export default function AgentsPage() {
 
       {canManage && (
         <form onSubmit={onRequestAdd} className={`${cardCls} space-y-3 p-4 lg:p-5`}>
-          <div className="text-base font-semibold">ကိုယ်စားလှယ်အသစ် ထည့်ရန်</div>
+          <div className="flex items-center gap-2 text-base font-semibold">
+            <Plus className="h-5 w-5 shrink-0 text-sky-600 dark:text-sky-400" strokeWidth={ICON_STROKE} aria-hidden="true" />
+            <span>ကိုယ်စားလှယ်အသစ် ထည့်ရန်</span>
+          </div>
           <Field label="အမည်">
             <input
               value={name}
@@ -938,7 +940,7 @@ export default function AgentsPage() {
           ) : (
             <div
               ref={confirmCreateRef}
-              className="space-y-2 rounded-2xl border-2 border-accent-400 bg-accent-50 p-4 text-sm dark:border-accent-700 dark:bg-amber-950/30"
+              className="glass-amber space-y-2 rounded-2xl border-2 border-amber-400/80 p-4 text-sm dark:border-amber-500/50"
             >
               <div className="text-base font-bold">သိမ်းမည့် အချက်အလက် စစ်ဆေးပါ</div>
               <dl className="space-y-1 text-xs">
@@ -994,8 +996,9 @@ export default function AgentsPage() {
                 )}
               </dl>
               {selectedLinkProfile && (
-                <p className="rounded-lg border border-red-300 bg-red-50 px-2.5 py-1.5 text-xs font-semibold text-red-700 dark:border-red-800 dark:bg-red-950/50 dark:text-red-300">
-                  ⚠️ ချိတ်ဆက်ပြီးရင် ပြန်ပြင်၍ မရပါ
+                <p className="flex items-start gap-2 rounded-xl border border-red-300/90 bg-red-50/90 px-2.5 py-2 text-xs font-semibold text-red-700 dark:border-red-500/40 dark:bg-red-950/50 dark:text-red-300">
+                  <AlertTriangle className="mt-1 h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  <span>ချိတ်ဆက်ပြီးရင် ပြန်ပြင်၍ မရပါ</span>
                 </p>
               )}
               <div className="flex gap-2 pt-1">
@@ -1041,7 +1044,7 @@ export default function AgentsPage() {
         </>
       )}
 
-      <p className="text-xs opacity-60">
+      <p className="text-xs text-slate-600 dark:text-slate-400">
         ဖုန်းနံပါတ်များကို ပိုင်ရှင်နှင့် မန်နေဂျာသာ မြင်ရပါတယ် (ဝန်ထမ်းများ မမြင်ရပါ)။ ကန့်သတ်ချက် ၀
         ဆိုသည်မှာ မကန့်သတ်ပါ။
       </p>

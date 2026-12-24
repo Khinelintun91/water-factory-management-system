@@ -1884,4 +1884,8 @@ export const EN: Record<string, string> = {
   // UI/UX Redesign Phase 2B — Entries & Payments Mobile Segmented Switch
   "အသစ်သွင်း": "New entry",
   "မြင်ကွင်း ရွေးရန်": "Select view",
+
+  // UI/UX Redesign Phase 2C — Agents InlineNumber Save/Cancel (emoji-free)
+  "သိမ်း": "Save",
+  "မသိမ်း": "Cancel",
 };

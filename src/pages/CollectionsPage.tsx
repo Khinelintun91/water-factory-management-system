@@ -22,6 +22,8 @@ import {
   type CollectionsPaymentLite,
   type CollectionsWriteOffLite,
 } from '../lib/paymentsHelpers'
+import { Banknote, ChevronDown, Download, Search, Wallet } from 'lucide-react'
+import { ICON_STROKE } from '../components/icons'
 import {
   Banner,
   Card,
@@ -31,15 +33,16 @@ import {
   LoadingState,
   PageHeader,
   SecondaryButton,
+  StatCard,
   cardCls,
   inputCls,
 } from '../components/ui'
 
 const detailBtnCls =
-  'inline-flex min-h-[44px] shrink-0 items-center rounded-lg bg-brand-50 px-3.5 text-sm font-medium text-brand-700 transition active:scale-[0.98] dark:bg-brand-950/50 dark:text-brand-300'
+  'inline-flex min-h-[44px] shrink-0 items-center rounded-xl border border-sky-200/80 bg-sky-50/80 px-3.5 text-sm font-medium text-sky-700 transition hover:bg-sky-100/80 active:scale-[0.98] dark:border-sky-400/20 dark:bg-sky-950/40 dark:text-sky-300 dark:hover:bg-sky-900/50'
 
 const linkBtnCls =
-  'inline-flex min-h-[44px] shrink-0 items-center rounded-lg border border-stone-200 bg-white px-3 text-sm font-medium text-stone-700 transition active:scale-[0.98] dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200'
+  'glass-surface inline-flex min-h-[44px] shrink-0 items-center rounded-xl border px-3 text-sm font-medium text-slate-700 transition hover:bg-sky-50/70 active:scale-[0.98] dark:text-slate-200 dark:hover:bg-slate-800/60'
 
 const PAGE_SIZE = 1000
 const LEDGER_PAGE_STEP = 300
@@ -429,7 +432,10 @@ export default function CollectionsPage() {
 
       <div className="flex flex-wrap items-center gap-2">
         <SecondaryButton onClick={onDailyCsv} disabled={csvBusy}>
-          {csvBusy ? 'ထုတ်နေပါတယ်…' : 'နေ့စဉ် CSV ထုတ်မည်'}
+          <span className="inline-flex items-center gap-1.5">
+            <Download className="h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+            <span>{csvBusy ? 'ထုတ်နေပါတယ်…' : 'နေ့စဉ် CSV ထုတ်မည်'}</span>
+          </span>
         </SecondaryButton>
         {csvMsg && <p className="text-sm">{csvMsg}</p>}
       </div>
@@ -453,42 +459,49 @@ export default function CollectionsPage() {
         <>
           {/* U16 (P22): Grand-total header above the wallet stack */}
           <div className="grid grid-cols-2 gap-2.5">
-            <div className={`${cardCls} p-3.5`}>
-              <div className="text-xs font-medium text-stone-500 dark:text-neutral-400">
-                စုစုပေါင်း ရရန်ကြွေး ({grandTotals.owedCount} ဦး)
-              </div>
-              <div className="mt-1 text-lg font-bold tabular-nums text-red-600 dark:text-red-400">
-                {formatMMK(grandTotals.totalOwed)}
-              </div>
-            </div>
-            <div className={`${cardCls} p-3.5`}>
-              <div className="text-xs font-medium text-stone-500 dark:text-neutral-400">
-                စုစုပေါင်း ပိုပေးထားငွေ ({grandTotals.overpaidCount} ဦး)
-              </div>
-              <div className="mt-1 text-lg font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
-                {formatMMK(grandTotals.totalOverpaid)}
-              </div>
-            </div>
+            <StatCard
+              label={`စုစုပေါင်း ရရန်ကြွေး (${grandTotals.owedCount} ဦး)`}
+              value={formatMMK(grandTotals.totalOwed)}
+              tone="danger"
+              icon={<Wallet className="h-4 w-4" strokeWidth={ICON_STROKE} />}
+            />
+            <StatCard
+              label={`စုစုပေါင်း ပိုပေးထားငွေ (${grandTotals.overpaidCount} ဦး)`}
+              value={
+                <span className="text-emerald-700 dark:text-emerald-400">
+                  {formatMMK(grandTotals.totalOverpaid)}
+                </span>
+              }
+              icon={<Banknote className="h-4 w-4" strokeWidth={ICON_STROKE} />}
+              iconCls="bg-emerald-100/90 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+            />
           </div>
 
           {/* U13 (P19): Stack search + debt-only filter */}
           <div className="flex flex-wrap items-center gap-2">
-            <input
-              type="search"
-              value={stackQuery}
-              onChange={(e) => setStackQuery(e.target.value)}
-              placeholder="ကုဒ် သို့မဟုတ် အမည် ရှာရန်…"
-              className={`${inputCls} min-w-[200px] flex-1`}
-              aria-label="ကိုယ်စားလှယ် ရှာရန်"
-            />
+            <div className="relative min-w-[200px] flex-1">
+              <Search
+                strokeWidth={ICON_STROKE}
+                className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400 dark:text-slate-500"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={stackQuery}
+                onChange={(e) => setStackQuery(e.target.value)}
+                placeholder="ကုဒ် သို့မဟုတ် အမည် ရှာရန်…"
+                className={`${inputCls} pl-10`}
+                aria-label="ကိုယ်စားလှယ် ရှာရန်"
+              />
+            </div>
             <button
               type="button"
               onClick={() => setStackDebtOnly((v) => !v)}
               aria-pressed={stackDebtOnly}
-              className={`inline-flex min-h-[44px] items-center rounded-xl border px-3.5 text-sm font-medium transition ${
+              className={`inline-flex min-h-[44px] items-center rounded-xl border px-3.5 text-sm font-medium transition active:scale-[0.98] ${
                 stackDebtOnly
-                  ? 'border-brand-600 bg-brand-600 text-white'
-                  : 'border-stone-200 bg-white text-stone-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200'
+                  ? 'brand-gradient border-transparent text-white shadow-sm'
+                  : 'glass-surface text-slate-700 hover:bg-sky-50/70 dark:text-slate-200 dark:hover:bg-slate-800/60'
               }`}
             >
               ကြွေးရှိသူများသာ
@@ -540,18 +553,11 @@ export default function CollectionsPage() {
                         >
                           {formatSignedStripBalance(t.outstanding)}
                         </span>
-                        <svg
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="2.2"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
+                        <ChevronDown
+                          strokeWidth={2.2}
                           className={`h-5 w-5 shrink-0 opacity-70 transition-transform ${open ? 'rotate-180' : ''}`}
                           aria-hidden="true"
-                        >
-                          <path d="m6 9 6 6 6-6" />
-                        </svg>
+                        />
                       </span>
                     </span>
                     <span className="block w-full space-y-1.5">
@@ -615,41 +621,41 @@ export default function CollectionsPage() {
                           </button>
                         </div>
                         {/* U1 (P1): 5 breakdown tiles including damage charges */}
-                        <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2.5 text-sm lg:grid-cols-5">
-                          <div>
-                            <div className="text-xs font-medium text-stone-500 dark:text-neutral-400">
+                        <div className="mt-3 grid grid-cols-2 gap-2.5 text-sm lg:grid-cols-5">
+                          <div className="rounded-xl border border-sky-200/60 bg-sky-50/55 p-2.5 dark:border-sky-300/15 dark:bg-slate-800/55">
+                            <div className="text-xs font-medium text-slate-600 dark:text-slate-400">
                               စုစုပေါင်း ကျသင့်ငွေ
                             </div>
                             <div className="mt-1 font-semibold tabular-nums">
                               {formatMMK(t.sales)}
                             </div>
                           </div>
-                          <div>
-                            <div className="text-xs font-medium text-stone-500 dark:text-neutral-400">
+                          <div className="rounded-xl border border-sky-200/60 bg-sky-50/55 p-2.5 dark:border-sky-300/15 dark:bg-slate-800/55">
+                            <div className="text-xs font-medium text-slate-600 dark:text-slate-400">
                               ပို့ချိန် လက်ခံရရှိငွေ
                             </div>
                             <div className="mt-1 font-semibold tabular-nums">
                               {formatMMK(t.cash)}
                             </div>
                           </div>
-                          <div>
-                            <div className="text-xs font-medium text-stone-500 dark:text-neutral-400">
+                          <div className="rounded-xl border border-sky-200/60 bg-sky-50/55 p-2.5 dark:border-sky-300/15 dark:bg-slate-800/55">
+                            <div className="text-xs font-medium text-slate-600 dark:text-slate-400">
                               နောက်မှ ကောက်ခံငွေ
                             </div>
                             <div className="mt-1 font-semibold tabular-nums">
                               {formatMMK(t.payments)}
                             </div>
                           </div>
-                          <div>
-                            <div className="text-xs font-medium text-stone-500 dark:text-neutral-400">
+                          <div className="rounded-xl border border-sky-200/60 bg-sky-50/55 p-2.5 dark:border-sky-300/15 dark:bg-slate-800/55">
+                            <div className="text-xs font-medium text-slate-600 dark:text-slate-400">
                               ကြွေးပယ်ဖျက်
                             </div>
                             <div className="mt-1 font-semibold tabular-nums">
                               {formatMMK(t.writeOffs)}
                             </div>
                           </div>
-                          <div>
-                            <div className="text-xs font-medium text-stone-500 dark:text-neutral-400">
+                          <div className="rounded-xl border border-sky-200/60 bg-sky-50/55 p-2.5 dark:border-sky-300/15 dark:bg-slate-800/55">
+                            <div className="text-xs font-medium text-slate-600 dark:text-slate-400">
                               ပျက်စီးမှု ဒဏ်ကြေး
                             </div>
                             <div className="mt-1 font-semibold tabular-nums">
@@ -657,7 +663,7 @@ export default function CollectionsPage() {
                             </div>
                           </div>
                         </div>
-                        <div className="mt-3 flex items-center justify-between border-t border-stone-100 pt-3 dark:border-neutral-800">
+                        <div className="mt-3 flex items-center justify-between border-t border-sky-100/80 pt-3 dark:border-sky-300/15">
                           <span className="text-sm font-semibold">
                             {t.outstanding < 0 ? 'ပိုပေးထားငွေ' : 'ကျန်ကြွေး'}
                           </span>
@@ -669,9 +675,9 @@ export default function CollectionsPage() {
                         </div>
                         {/* Expanded ledger unmounts when card closes (U13/P19) */}
                         {expanded && (
-                          <div className="mt-3 border-t border-stone-100 pt-3 dark:border-neutral-800">
+                          <div className="mt-3 border-t border-sky-100/80 pt-3 dark:border-sky-300/15">
                             <div className="mb-2 flex items-center justify-between gap-2">
-                              <span className="text-xs font-medium text-stone-500 dark:text-neutral-400">
+                              <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
                                 ငွေစာရင်း အသေးစိတ် ({expandedLedger.length} ခု)
                               </span>
                               <SecondaryButton
@@ -683,7 +689,7 @@ export default function CollectionsPage() {
                               </SecondaryButton>
                             </div>
                             {ledgerError && (
-                              <p className="mb-2 text-xs text-red-600" role="alert">
+                              <p className="mb-2 text-xs text-red-600 dark:text-red-400" role="alert">
                                 {ledgerError}
                               </p>
                             )}
@@ -704,7 +710,7 @@ export default function CollectionsPage() {
                                     </SecondaryButton>
                                   </div>
                                 )}
-                                <ul className="divide-y divide-stone-100 dark:divide-neutral-800">
+                                <ul className="divide-y divide-sky-100/80 dark:divide-sky-300/10">
                                   {visibleLedger.map(({ line, balance }) => {
                                     const timeStr = formatTime12hYangon(line.createdAt)
                                     return (
@@ -714,7 +720,7 @@ export default function CollectionsPage() {
                                       >
                                         <div>
                                           <span className="font-medium">{line.label}</span>{' '}
-                                          <span className="text-stone-500 dark:text-neutral-400">
+                                          <span className="text-slate-600 dark:text-slate-400">
                                             {line.date}
                                             {timeStr ? ` · ${timeStr}` : ''}
                                             {line.detail ? ` · ${line.detail}` : ''}
@@ -727,7 +733,7 @@ export default function CollectionsPage() {
                                               {formatMMK(line.delta)}
                                             </div>
                                           )}
-                                          <div className="text-xs text-stone-500 tabular-nums dark:text-neutral-400">
+                                          <div className="text-xs text-slate-600 tabular-nums dark:text-slate-400">
                                             ကျန် {formatMMK(balance)}
                                           </div>
                                         </div>
@@ -735,7 +741,7 @@ export default function CollectionsPage() {
                                     )
                                   })}
                                   {expandedLedger.length === 0 && (
-                                    <li className="py-2.5 text-sm text-stone-500 dark:text-neutral-400">
+                                    <li className="py-2.5 text-sm text-slate-600 dark:text-slate-400">
                                       စာရင်း မရှိသေးပါ
                                     </li>
                                   )}
@@ -838,14 +844,19 @@ export default function CollectionsPage() {
                 </div>
               )}
               {reportActivated && !reportLoading && !reportError && (
-                <p className="rounded-xl bg-brand-50 px-3.5 py-2.5 text-sm font-medium tabular-nums dark:bg-brand-950/40">
-                  စုစုပေါင်း {reportStats.count} ခု · {formatMMK(reportStats.total)} ·
-                  ကိုယ်စားလှယ် {reportStats.agentCount} ဦး
-                  <span className="mt-1 block text-xs font-normal text-stone-600 dark:text-neutral-300">
+                <div className="glass-brand rounded-2xl border px-4 py-3 text-sm font-medium tabular-nums">
+                  <div className="flex items-center gap-2">
+                    <Banknote className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" strokeWidth={ICON_STROKE} aria-hidden="true" />
+                    <span>
+                      စုစုပေါင်း {reportStats.count} ခု · {formatMMK(reportStats.total)} ·
+                      ကိုယ်စားလှယ် {reportStats.agentCount} ဦး
+                    </span>
+                  </div>
+                  <span className="mt-1 block text-xs font-normal text-slate-700 dark:text-slate-300">
                     ငွေသား {formatMMK(reportStats.cash)} · ဒစ်ဂျစ်တယ်{' '}
                     {formatMMK(reportStats.digital)}
                   </span>
-                </p>
+                </div>
               )}
             </Card>
 
@@ -880,7 +891,7 @@ export default function CollectionsPage() {
                           </div>
                           <div className="font-bold tabular-nums">{formatMMK(p.amount)}</div>
                         </div>
-                        <div className="mt-1 text-sm text-stone-500 dark:text-neutral-400">
+                        <div className="mt-1 text-sm text-slate-600 dark:text-slate-400">
                           {p.payment_date}
                           {timeStr ? ` · ${timeStr}` : ''} ·{' '}
                           {PAYMENT_METHOD_LABELS[p.method] ?? p.method} · ထည့်သွင်းသူ{' '}
@@ -899,7 +910,7 @@ export default function CollectionsPage() {
                 <div className={`${cardCls} hidden overflow-x-auto lg:block`}>
                   <table className="w-full min-w-[820px] text-sm">
                     <thead>
-                      <tr className="border-b border-stone-200 bg-stone-50/80 text-left text-stone-500 dark:border-neutral-800 dark:bg-neutral-800/50 dark:text-neutral-400">
+                      <tr className="border-b border-sky-200/70 bg-sky-50/70 text-left text-slate-600 dark:border-sky-300/15 dark:bg-slate-800/55 dark:text-slate-300">
                         <th className={`${thCls} pl-4`}>ကိုယ်စားလှယ်</th>
                         <th className={thCls}>ရက်စွဲ</th>
                         <th className={thCls}>နည်းလမ်း</th>
@@ -913,17 +924,25 @@ export default function CollectionsPage() {
                         return (
                           <tr
                             key={p.id}
-                            className="border-b border-stone-100 align-top last:border-0 dark:border-neutral-800/70"
+                            className="border-b border-sky-100/80 align-top last:border-0 dark:border-sky-300/10"
                           >
                             <td className="px-3 py-3 pl-4">
                               <div className="font-medium">
                                 {p.agent_name ?? agentName(p.agent_id)}
                               </div>
-                              {p.notes && <div className="text-xs opacity-60">{p.notes}</div>}
+                              {p.notes && (
+                                <div className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+                                  {p.notes}
+                                </div>
+                              )}
                             </td>
                             <td className={`${tdCls} whitespace-nowrap`}>
                               <div>{p.payment_date}</div>
-                              {timeStr && <div className="text-xs opacity-60">{timeStr}</div>}
+                              {timeStr && (
+                                <div className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+                                  {timeStr}
+                                </div>
+                              )}
                             </td>
                             <td className="px-3 py-3">
                               {PAYMENT_METHOD_LABELS[p.method] ?? p.method}
@@ -931,7 +950,7 @@ export default function CollectionsPage() {
                             <td className="px-3 py-3">
                               {usernameOf(p.created_by)}
                               {p.received_by && p.received_by !== p.created_by && (
-                                <div className="text-xs opacity-60">
+                                <div className="mt-1 text-xs text-slate-600 dark:text-slate-400">
                                   လက်ခံသူ {usernameOf(p.received_by)}
                                 </div>
                               )}
