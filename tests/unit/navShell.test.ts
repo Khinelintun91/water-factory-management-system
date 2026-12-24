@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { NAV_ICON_MAP, NAV_ICON_NAMES } from '../../src/components/icons'
-import { NOTIFICATION_KIND_STYLE } from '../../src/components/NotificationBell'
+import {
+  NOTIFICATION_KIND_STYLE,
+  splitNotificationBody,
+} from '../../src/components/NotificationBell'
 import {
   getGroupedNav,
   getPhoneTabs,
@@ -179,6 +182,37 @@ describe('Phase 1 i18n coverage for all nav and shell labels', () => {
     ])
 
     for (const s of strings) {
+      const translated = toEnglish(s)
+      expect(MYANMAR_RE.test(translated), `untranslated Myanmar in "${s}" -> "${translated}"`).toBe(
+        false,
+      )
+    }
+  })
+})
+
+describe('Notification sheet helpers & i18n', () => {
+  it('splits pipe-delimited digest bodies into trimmed non-empty parts', () => {
+    expect(splitNotificationBody('')).toEqual([])
+    expect(splitNotificationBody('   ')).toEqual([])
+    expect(splitNotificationBody('ပို့ဗူး ၁၀ ဗူး')).toEqual(['ပို့ဗူး ၁၀ ဗူး'])
+    expect(
+      splitNotificationBody('ပို့ ၁၂၀ ဗူး | ကောက်ခံ ၂၄၀,၀၀၀ ကျပ် |  | စရိတ် ၁၅,၀၀၀ ကျပ်'),
+    ).toEqual(['ပို့ ၁၂၀ ဗူး', 'ကောက်ခံ ၂၄၀,၀၀၀ ကျပ်', 'စရိတ် ၁၅,၀၀၀ ကျပ်'])
+  })
+
+  it('translates all notification sheet labels with zero remaining Myanmar chars', () => {
+    const labels = [
+      'အသိပေးချက်များ',
+      'အားလုံး ဖတ်ပြီး',
+      'ပိတ်မည်',
+      'အသိပေးချက် စစ်ရန်',
+      'အားလုံး (12)',
+      'မဖတ်ရသေး (3)',
+      'မဖတ်ရသေးသော အသိပေးချက် မရှိပါ',
+      'အသိပေးချက် မရှိသေးပါ',
+      'အရေးကြီး',
+    ]
+    for (const s of labels) {
       const translated = toEnglish(s)
       expect(MYANMAR_RE.test(translated), `untranslated Myanmar in "${s}" -> "${translated}"`).toBe(
         false,

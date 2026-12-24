@@ -166,7 +166,8 @@
    (e.g. older Android WebViews / low-end devices). */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .glass-surface,
-  .glass-surface-strong {
+  .glass-surface-strong,
+  .notif-sheet-surface {
     background-color: #ffffff;
     border-color: #cbd5e1;
   }
@@ -182,6 +183,10 @@
   .dark .glass-surface,
   .dark .glass-surface-strong {
     background-color: #0f2338;
+    border-color: #1e3a5f;
+  }
+  .dark .notif-sheet-surface {
+    background-color: #0b1c2e;
     border-color: #1e3a5f;
   }
   .dark .glass-amber {
@@ -212,21 +217,16 @@
   }
 }
 
-/* Phone notification menu.
-   Below sm the bell wrapper is static, so the absolute panel is positioned
-   against the sticky header. These rules pin it to the header's 1rem padding
-   (and the notch, when there is one) and cap the list so it scrolls inside
-   the viewport, above the floating bottom pill dock. */
-@media (max-width: 639px) {
-  .notif-panel {
-    left: max(1rem, env(safe-area-inset-left));
-    right: max(1rem, env(safe-area-inset-right));
-    width: auto;
-    max-width: none;
-  }
-
-  .notif-scroll {
-    max-height: min(24rem, calc(100dvh - 13rem - env(safe-area-inset-bottom)));
+/* Portaled notification sheet / popover (rendered directly in document.body to
+   escape <header>'s backdrop-filter stacking context on Android Chrome).
+   Below sm it docks cleanly as an iOS 27 bottom sheet; from sm up it anchors
+   below the bell button via CSS custom properties set from the trigger rect. */
+@media (min-width: 640px) {
+  .notif-sheet {
+    top: var(--notif-top, 4.5rem);
+    right: var(--notif-right, 1rem);
+    bottom: auto;
+    left: auto;
   }
 }
 

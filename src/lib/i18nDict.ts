@@ -1888,4 +1888,9 @@ export const EN: Record<string, string> = {
   // UI/UX Redesign Phase 2C — Agents InlineNumber Save/Cancel (emoji-free)
   "သိမ်း": "Save",
   "မသိမ်း": "Cancel",
+
+  // UI/UX — Notification Portal Bottom Sheet & Filter Tabs
+  "အသိပေးချက် စစ်ရန်": "Filter notifications",
+  "မဖတ်ရသေး": "Unread",
+  "မဖတ်ရသေးသော အသိပေးချက် မရှိပါ": "No unread notifications",
 };
