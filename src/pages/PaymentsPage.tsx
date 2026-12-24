@@ -1061,7 +1061,7 @@ export default function PaymentsPage() {
             {editDiff.length === 0 ? (
               <span className="text-stone-500 dark:text-neutral-400">ပြောင်းလဲမှု မရှိပါ</span>
             ) : (
-              <ul className="space-y-0.5 tabular-nums">
+              <ul className="space-y-1.5 tabular-nums">
                 {editDiff.map((d) => (
                   <li key={d.label}>
                     <span className="font-medium">{d.label}:</span> {d.before} → {d.after}
@@ -1188,7 +1188,7 @@ export default function PaymentsPage() {
                     {formatMMK(q.payload.amount)}
                   </span>
                 </div>
-                <div className="mt-0.5 text-xs text-stone-500 dark:text-neutral-400">
+                <div className="mt-1 text-xs text-stone-500 dark:text-neutral-400">
                   {q.payload.payment_date} ·{' '}
                   {PAYMENT_METHOD_LABELS[q.payload.method] ?? q.payload.method}
                 </div>
@@ -1612,11 +1612,11 @@ export default function PaymentsPage() {
                     <div className="font-bold tabular-nums">{formatMMK(r.amount)}</div>
                   </div>
                   {isAgent && r.visitSplit && (
-                    <div className="mt-0.5 text-xs font-medium text-brand-700 tabular-nums dark:text-brand-300">
+                    <div className="mt-1 text-xs font-medium text-brand-700 tabular-nums dark:text-brand-300">
                       {formatAgentVisitSplit(r.visitSplit)}
                     </div>
                   )}
-                  <div className="mt-0.5 text-sm text-stone-500 dark:text-neutral-400">
+                  <div className="mt-1 text-sm text-stone-500 dark:text-neutral-400">
                     {r.payment_date}
                     {timeStr ? ` · ${timeStr}` : ''} ·{' '}
                     {PAYMENT_METHOD_LABELS[r.method] ?? r.method}

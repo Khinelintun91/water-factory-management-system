@@ -254,7 +254,7 @@ export default function AgentMonitorPage() {
                           )}
                         </div>
                         <span
-                          className={`mt-1 inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${badgeCls(row.colour)}`}
+                          className={`mt-1 inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold ${badgeCls(row.colour)}`}
                         >
                           {colourLabel(row.colour)}
                         </span>
@@ -263,7 +263,7 @@ export default function AgentMonitorPage() {
                         <div className="text-2xl font-extrabold leading-none tabular-nums">
                           {row.eff_pct !== null ? `${row.eff_pct}%` : '—'}
                         </div>
-                        <div className="mt-1 text-[11px] opacity-70">
+                        <div className="mt-1 text-xs opacity-70">
                           {expanded ? 'ပိတ်ရန် ▲' : 'အသေးစိတ် ▼'}
                         </div>
                       </div>
@@ -360,7 +360,7 @@ export default function AgentMonitorPage() {
                               {fmtQty(row.total_returned)}
                             </span>
                             {row.age_days !== null && row.age_days < 42 && (
-                              <span className="tabular-nums text-[11px]">
+                              <span className="tabular-nums text-xs">
                                 ဒေတာ {row.age_days} / 42 ရက်
                               </span>
                             )}
@@ -384,7 +384,7 @@ export default function AgentMonitorPage() {
                               key={w.date}
                               className="flex items-center justify-between rounded-lg border border-stone-200/80 bg-white px-2.5 py-1.5 dark:border-neutral-800 dark:bg-neutral-900"
                             >
-                              <span className="tabular-nums text-[11px] text-stone-500 dark:text-neutral-400">
+                              <span className="tabular-nums text-xs text-stone-500 dark:text-neutral-400">
                                 {w.date.slice(5)}
                               </span>
                               <span className="inline-flex items-center gap-1 font-semibold tabular-nums text-stone-800 dark:text-neutral-100">
@@ -399,32 +399,32 @@ export default function AgentMonitorPage() {
                       {/* Raw sub-score rows + cycle context */}
                       <div className="grid grid-cols-3 gap-1.5">
                         <div className="rounded-lg border border-stone-200/80 bg-white px-2.5 py-1.5 dark:border-neutral-800 dark:bg-neutral-900">
-                          <div className="text-[11px] text-stone-500 dark:text-neutral-400">
+                          <div className="text-xs text-stone-500 dark:text-neutral-400">
                             တက်နှုန်း (S_drift)
                           </div>
-                          <div className="mt-0.5 font-bold tabular-nums text-stone-900 dark:text-neutral-100">
+                          <div className="mt-1 font-bold tabular-nums text-stone-900 dark:text-neutral-100">
                             {fmtSubScore(row.s_drift)}
                           </div>
                         </div>
                         <div className="rounded-lg border border-stone-200/80 bg-white px-2.5 py-1.5 dark:border-neutral-800 dark:bg-neutral-900">
-                          <div className="text-[11px] text-stone-500 dark:text-neutral-400">
+                          <div className="text-xs text-stone-500 dark:text-neutral-400">
                             ကပ်ကျန် (S_float)
                           </div>
-                          <div className="mt-0.5 font-bold tabular-nums text-stone-900 dark:text-neutral-100">
+                          <div className="mt-1 font-bold tabular-nums text-stone-900 dark:text-neutral-100">
                             {fmtSubScore(row.s_float)}
                           </div>
                         </div>
                         <div className="rounded-lg border border-stone-200/80 bg-white px-2.5 py-1.5 dark:border-neutral-800 dark:bg-neutral-900">
-                          <div className="text-[11px] text-stone-500 dark:text-neutral-400">
+                          <div className="text-xs text-stone-500 dark:text-neutral-400">
                             ပြန်အပ် (S_quiet)
                           </div>
-                          <div className="mt-0.5 font-bold tabular-nums text-stone-900 dark:text-neutral-100">
+                          <div className="mt-1 font-bold tabular-nums text-stone-900 dark:text-neutral-100">
                             {fmtSubScore(row.s_quiet)}
                           </div>
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-stone-500 dark:text-neutral-400">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-stone-500 dark:text-neutral-400">
                         <span className="tabular-nums">
                           ၂၈ ရက် ပို့ {fmtQty(row.d_28)} · ၇ ရက် ကြမ်းခင်း{' '}
                           {row.h_floor !== null ? fmtQty(row.h_floor) : '—'}

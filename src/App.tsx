@@ -193,7 +193,7 @@ export default function App() {
     visibleNav.some((n) => isNavActive(n.to, location.pathname))
 
   const tabItemCls = (active: boolean) =>
-    `flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-full px-1 py-1 text-center transition active:scale-95 ${
+    `flex min-h-[54px] flex-col items-center justify-center gap-1 rounded-full px-1 py-1.5 text-center transition active:scale-95 ${
       active
         ? 'bg-brand-500/15 font-semibold text-brand-700 dark:bg-sky-400/20 dark:text-sky-300'
         : 'text-slate-600 hover:text-brand-700 dark:text-sky-200/75 dark:hover:text-sky-100'
@@ -208,7 +208,7 @@ export default function App() {
             <DropIcon className="h-5 w-5" />
           </span>
           <span className="hidden min-w-0 lg:block">
-            <span className="block truncate font-bold leading-tight text-[#0c2338] dark:text-sky-50">
+            <span className="block truncate py-0.5 font-bold leading-[1.85] text-[#0c2338] dark:text-sky-50">
               {factoryName}
             </span>
             <span className="block text-xs text-slate-500 dark:text-sky-200/70">
@@ -230,7 +230,7 @@ export default function App() {
                   : ''
               }
             >
-              <div className="mb-1.5 hidden px-3 text-[11px] font-semibold tracking-wide text-slate-500 dark:text-sky-300/65 lg:block">
+              <div className="mb-1.5 hidden px-3 text-xs font-semibold text-slate-500 dark:text-sky-300/65 lg:block">
                 {group.label}
               </div>
               <div className="space-y-1">
@@ -242,14 +242,19 @@ export default function App() {
                       to={n.to}
                       title={n.displayLabel}
                       aria-current={active ? 'page' : undefined}
-                      className={`flex min-h-[44px] flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-center text-[11px] leading-tight transition lg:flex-row lg:justify-start lg:gap-3 lg:px-3.5 lg:text-left lg:text-sm ${
+                      className={`flex min-h-[44px] flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-center transition lg:flex-row lg:justify-start lg:gap-3 lg:px-3.5 lg:text-left ${
                         active
                           ? 'brand-gradient font-semibold text-white shadow-sm shadow-brand-600/25'
                           : 'text-slate-700 hover:bg-sky-50/90 hover:text-brand-700 dark:text-sky-100/85 dark:hover:bg-sky-900/40 dark:hover:text-white'
                       }`}
                     >
                       <NavIcon to={n.to} className="h-5 w-5 shrink-0" />
-                      <span className="min-w-0 leading-snug lg:truncate">{n.displayLabel}</span>
+                      <span className="min-w-0 text-[11px] leading-[1.9] lg:hidden">
+                        {n.displayTabLabel}
+                      </span>
+                      <span className="hidden min-w-0 truncate text-sm leading-[1.8] lg:inline">
+                        {n.displayLabel}
+                      </span>
                     </Link>
                   )
                 })}
@@ -282,7 +287,7 @@ export default function App() {
                 <DropIcon className="h-5 w-5" />
               </span>
               <div className="min-w-0">
-                <div className="truncate font-bold leading-tight text-[#0c2338] dark:text-sky-50 lg:hidden">
+                <div className="truncate py-0.5 font-bold leading-[1.85] text-[#0c2338] dark:text-sky-50 lg:hidden">
                   {factoryName}
                 </div>
                 <div className="truncate text-xs font-medium text-slate-600 dark:text-sky-200/80 lg:text-sm">
@@ -523,7 +528,7 @@ export default function App() {
             <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain pb-2">
               {groupedNav.map((group) => (
                 <section key={group.id}>
-                  <h2 className="mb-2 px-1 text-xs font-semibold tracking-wide text-slate-600 dark:text-sky-300/75">
+                  <h2 className="mb-2 px-1 text-xs font-semibold text-slate-600 dark:text-sky-300/75">
                     {group.label}
                   </h2>
                   <div className="grid grid-cols-2 gap-2.5">
@@ -550,7 +555,7 @@ export default function App() {
                           >
                             <NavIcon to={n.to} className="h-5 w-5" />
                           </span>
-                          <span className="min-w-0 flex-1 text-xs font-medium leading-relaxed">
+                          <span className="min-w-0 flex-1 text-xs font-medium leading-[1.85]">
                             {n.displayLabel}
                           </span>
                         </Link>

@@ -63,11 +63,11 @@ export function PageHeader({
   return (
     <div className="flex items-start justify-between gap-3">
       <div className="min-w-0">
-        <h1 className="text-xl font-bold tracking-tight text-[#0c2338] dark:text-sky-50 lg:text-2xl">
+        <h1 className="text-xl font-bold text-[#0c2338] dark:text-sky-50 lg:text-2xl">
           {title}
         </h1>
         {subtitle && (
-          <p className="mt-0.5 text-sm text-slate-600 dark:text-sky-200/75">{subtitle}</p>
+          <p className="mt-1 text-sm text-slate-600 dark:text-sky-200/75">{subtitle}</p>
         )}
       </div>
       {action}
@@ -109,7 +109,7 @@ export function StatCard({
     <div className={`${surfaceCls} p-3.5 lg:p-4 ${className}`}>
       <div className="text-xs font-medium text-slate-600 dark:text-sky-200/75">{label}</div>
       <div className={`mt-1 text-lg font-bold tabular-nums lg:text-xl ${valueTone}`}>{value}</div>
-      {sub && <div className="mt-0.5 text-xs text-slate-600 dark:text-sky-200/70">{sub}</div>}
+      {sub && <div className="mt-1 text-xs text-slate-600 dark:text-sky-200/70">{sub}</div>}
     </div>
   )
 }

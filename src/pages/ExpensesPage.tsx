@@ -572,7 +572,7 @@ export default function ExpensesPage() {
             {editDiff.length === 0 ? (
               <span className="text-stone-500 dark:text-neutral-400">ပြောင်းလဲမှု မရှိပါ</span>
             ) : (
-              <ul className="space-y-0.5 tabular-nums">
+              <ul className="space-y-1.5 tabular-nums">
                 {editDiff.map((d) => (
                   <li key={d.label}>
                     <span className="font-medium">{d.label}:</span> {d.before} → {d.after}
@@ -874,7 +874,7 @@ export default function ExpensesPage() {
                   <div className="font-semibold">{r.title}</div>
                   <div className="font-bold tabular-nums">{formatMMK(r.amount)}</div>
                 </div>
-                <div className="mt-0.5 text-sm text-stone-500 dark:text-neutral-400">
+                <div className="mt-1 text-sm text-stone-500 dark:text-neutral-400">
                   {r.expense_date}
                   {catName(r.category_id) ? ` · ${catName(r.category_id)}` : ''}
                   {creatorName(r.created_by) ? ` · ${creatorName(r.created_by)}` : ''}

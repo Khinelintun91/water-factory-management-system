@@ -616,7 +616,7 @@ export default function CollectionsPage() {
                             <div className="text-xs font-medium text-stone-500 dark:text-neutral-400">
                               စုစုပေါင်း ကျသင့်ငွေ
                             </div>
-                            <div className="mt-0.5 font-semibold tabular-nums">
+                            <div className="mt-1 font-semibold tabular-nums">
                               {formatMMK(t.sales)}
                             </div>
                           </div>
@@ -624,7 +624,7 @@ export default function CollectionsPage() {
                             <div className="text-xs font-medium text-stone-500 dark:text-neutral-400">
                               ပို့ချိန် လက်ခံရရှိငွေ
                             </div>
-                            <div className="mt-0.5 font-semibold tabular-nums">
+                            <div className="mt-1 font-semibold tabular-nums">
                               {formatMMK(t.cash)}
                             </div>
                           </div>
@@ -632,7 +632,7 @@ export default function CollectionsPage() {
                             <div className="text-xs font-medium text-stone-500 dark:text-neutral-400">
                               နောက်မှ ကောက်ခံငွေ
                             </div>
-                            <div className="mt-0.5 font-semibold tabular-nums">
+                            <div className="mt-1 font-semibold tabular-nums">
                               {formatMMK(t.payments)}
                             </div>
                           </div>
@@ -640,7 +640,7 @@ export default function CollectionsPage() {
                             <div className="text-xs font-medium text-stone-500 dark:text-neutral-400">
                               ကြွေးပယ်ဖျက်
                             </div>
-                            <div className="mt-0.5 font-semibold tabular-nums">
+                            <div className="mt-1 font-semibold tabular-nums">
                               {formatMMK(t.writeOffs)}
                             </div>
                           </div>
@@ -648,7 +648,7 @@ export default function CollectionsPage() {
                             <div className="text-xs font-medium text-stone-500 dark:text-neutral-400">
                               ပျက်စီးမှု ဒဏ်ကြေး
                             </div>
-                            <div className="mt-0.5 font-semibold tabular-nums">
+                            <div className="mt-1 font-semibold tabular-nums">
                               {formatMMK(t.damageCharges)}
                             </div>
                           </div>
@@ -837,7 +837,7 @@ export default function CollectionsPage() {
                 <p className="rounded-xl bg-brand-50 px-3.5 py-2.5 text-sm font-medium tabular-nums dark:bg-brand-950/40">
                   စုစုပေါင်း {reportStats.count} ခု · {formatMMK(reportStats.total)} ·
                   ကိုယ်စားလှယ် {reportStats.agentCount} ဦး
-                  <span className="mt-0.5 block text-xs font-normal text-stone-600 dark:text-neutral-300">
+                  <span className="mt-1 block text-xs font-normal text-stone-600 dark:text-neutral-300">
                     ငွေသား {formatMMK(reportStats.cash)} · ဒစ်ဂျစ်တယ်{' '}
                     {formatMMK(reportStats.digital)}
                   </span>
@@ -876,7 +876,7 @@ export default function CollectionsPage() {
                           </div>
                           <div className="font-bold tabular-nums">{formatMMK(p.amount)}</div>
                         </div>
-                        <div className="mt-0.5 text-sm text-stone-500 dark:text-neutral-400">
+                        <div className="mt-1 text-sm text-stone-500 dark:text-neutral-400">
                           {p.payment_date}
                           {timeStr ? ` · ${timeStr}` : ''} ·{' '}
                           {PAYMENT_METHOD_LABELS[p.method] ?? p.method} · ထည့်သွင်းသူ{' '}

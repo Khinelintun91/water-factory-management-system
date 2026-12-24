@@ -526,7 +526,7 @@ function Dashboard({
               </div>
             )}
 
-            <h3 className="mt-3 text-xs font-bold tracking-wide text-stone-500 dark:text-neutral-400">
+            <h3 className="mt-3 text-xs font-bold text-stone-500 dark:text-neutral-400">
               ငွေစာရင်း
             </h3>
             {isOM ? (
@@ -594,7 +594,7 @@ function Dashboard({
               </div>
             )}
 
-            <h3 className="mt-4 text-xs font-bold tracking-wide text-stone-500 dark:text-neutral-400">
+            <h3 className="mt-4 text-xs font-bold text-stone-500 dark:text-neutral-400">
               ဗူးစာရင်း
             </h3>
             <div className="mt-1.5 grid grid-cols-2 gap-2.5">
@@ -692,7 +692,7 @@ function Dashboard({
                     <dl className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-3">
                       <div>
                         <dt className="text-xs font-medium text-stone-500 dark:text-neutral-400">ပို့အရေအတွက်</dt>
-                        <dd className="mt-0.5 text-lg font-semibold tabular-nums">
+                        <dd className="mt-1 text-lg font-semibold tabular-nums">
                           {r.trips}
                           {r.bottleOnlyTrips > 0 && (
                             <span className="block text-xs font-normal text-stone-500 dark:text-neutral-400">
@@ -703,29 +703,29 @@ function Dashboard({
                       </div>
                       <div>
                         <dt className="text-xs font-medium text-stone-500 dark:text-neutral-400">ပို့</dt>
-                        <dd className="mt-0.5 text-lg font-semibold tabular-nums">{r.out}</dd>
+                        <dd className="mt-1 text-lg font-semibold tabular-nums">{r.out}</dd>
                       </div>
                       <div>
                         <dt className="text-xs font-medium text-stone-500 dark:text-neutral-400">ပြန်</dt>
-                        <dd className="mt-0.5 text-lg font-semibold tabular-nums">{r.in}</dd>
+                        <dd className="mt-1 text-lg font-semibold tabular-nums">{r.in}</dd>
                       </div>
                       <div>
                         <dt className="text-xs font-medium text-stone-500 dark:text-neutral-400">ဒီနေ့ ကြွေးကျန်</dt>
-                        <dd className={`mt-0.5 text-lg font-semibold tabular-nums ${r.debt > 0 ? 'text-red-600 dark:text-red-400' : ''}`}>
+                        <dd className={`mt-1 text-lg font-semibold tabular-nums ${r.debt > 0 ? 'text-red-600 dark:text-red-400' : ''}`}>
                           {formatMMK(r.debt)}
                         </dd>
                       </div>
                       <div>
                         <dt className="text-xs font-medium text-stone-500 dark:text-neutral-400">လက်ခံငွေ</dt>
-                        <dd className="mt-0.5 text-lg font-semibold tabular-nums">{formatMMK(r.cash)}</dd>
+                        <dd className="mt-1 text-lg font-semibold tabular-nums">{formatMMK(r.cash)}</dd>
                       </div>
                       <div>
                         <dt className="text-xs font-medium text-stone-500 dark:text-neutral-400">ကောက်ခံငွေ</dt>
-                        <dd className="mt-0.5 text-lg font-semibold tabular-nums">{formatMMK(r.payments)}</dd>
+                        <dd className="mt-1 text-lg font-semibold tabular-nums">{formatMMK(r.payments)}</dd>
                       </div>
                       <div className="col-span-2 border-t border-stone-100 pt-2 dark:border-neutral-800/80">
                         <dt className="text-xs font-medium text-stone-500 dark:text-neutral-400">လက်ခံငွေ စုစုပေါင်း</dt>
-                        <dd className="mt-0.5 text-lg font-bold tabular-nums text-brand-700 dark:text-brand-300">
+                        <dd className="mt-1 text-lg font-bold tabular-nums text-brand-700 dark:text-brand-300">
                           {formatMMK(r.totalCash)}
                           {r.digitalPayments > 0 && (
                             <span className="block text-xs font-normal text-stone-500 dark:text-neutral-400">
@@ -772,7 +772,7 @@ function Dashboard({
                         <td className="py-2 pr-2 text-right tabular-nums">
                           {r.trips}
                           {r.bottleOnlyTrips > 0 && (
-                            <span className="block text-[11px] text-stone-500 dark:text-neutral-400">
+                            <span className="block text-xs text-stone-500 dark:text-neutral-400">
                               ဗူးခွံသီးသန့် {r.bottleOnlyTrips}
                             </span>
                           )}
@@ -787,7 +787,7 @@ function Dashboard({
                         <td className="py-2 pr-2 text-right font-semibold tabular-nums text-brand-700 dark:text-brand-300">
                           {formatMMK(r.totalCash)}
                           {r.digitalPayments > 0 && (
-                            <span className="block text-[11px] font-normal text-stone-500 dark:text-neutral-400">
+                            <span className="block text-xs font-normal text-stone-500 dark:text-neutral-400">
                               ဒစ်ဂျစ်တယ် {formatMMK(r.digitalPayments)}
                             </span>
                           )}
@@ -1281,7 +1281,7 @@ function BottleStockSummaryCard({
             <span>ဗူးလက်ကျန်စာရင်း</span>
             {stockPill && (
               <span
-                className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold ${
                   stockPill.tone === 'red'
                     ? 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300'
                     : 'bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200'

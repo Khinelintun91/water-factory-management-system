@@ -839,7 +839,7 @@ export default function HandoverPage() {
                             const hDiff = Number(h.received) - Number(h.expected)
                             const hRec = h.received_by ? (namesById.get(h.received_by) ?? '—') : '—'
                             return (
-                              <li key={h.id} className="space-y-0.5 py-2">
+                              <li key={h.id} className="space-y-1.5 py-2">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                   <span className="font-semibold">{h.handover_date}</span>
                                   <span

@@ -139,7 +139,7 @@ export default function HomeAttentionStrip({
       className="space-y-2 rounded-2xl border border-amber-200/90 bg-white px-4 py-3 shadow-card dark:border-amber-900/60 dark:bg-neutral-900"
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-bold tracking-wide text-stone-700 dark:text-neutral-200">
+        <span className="text-xs font-bold text-stone-700 dark:text-neutral-200">
           အာရုံစိုက်ရန် ({state.chips.length})
         </span>
       </div>

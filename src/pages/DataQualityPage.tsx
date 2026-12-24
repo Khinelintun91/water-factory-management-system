@@ -362,7 +362,7 @@ export default function DataQualityPage() {
                         }`}
                       >
                         <div className="text-sm font-semibold">{g.title}</div>
-                        <div className="mt-0.5 text-xs text-stone-500 dark:text-neutral-400">
+                        <div className="mt-1 text-xs text-stone-500 dark:text-neutral-400">
                           {kindCounts.get(g.kind)} ခု
                         </div>
                       </button>

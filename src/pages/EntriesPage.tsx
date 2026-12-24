@@ -1247,7 +1247,7 @@ export default function EntriesPage() {
             </p>
           )}
           {!bottleOnlyEdit && eQtyNum > 0 && editAlloc && (
-            <div className="space-y-0.5 rounded-xl bg-brand-50 px-3 py-2 text-xs dark:bg-brand-950/40">
+            <div className="space-y-1.5 rounded-xl bg-brand-50 px-3 py-2 text-xs dark:bg-brand-950/40">
               <div>
                 ဒီခရီး ကျသင့်ငွေ: {formatMMK(eNewAmount)} · လက်ခံရရှိငွေ: {formatMMK(eCashNum)}
               </div>
@@ -1307,7 +1307,7 @@ export default function EntriesPage() {
             {editDiff.length === 0 ? (
               <span className="text-stone-500 dark:text-neutral-400">ပြောင်းလဲမှု မရှိပါ</span>
             ) : (
-              <ul className="space-y-0.5 tabular-nums">
+              <ul className="space-y-1.5 tabular-nums">
                 {editDiff.map((d) => (
                   <li key={d.label}>
                     <span className="font-medium">{d.label}:</span> {d.before} → {d.after}
@@ -1461,7 +1461,7 @@ export default function EntriesPage() {
           role="alert"
           className="space-y-3 rounded-2xl border border-red-300 bg-red-50/90 p-4 dark:border-red-800 dark:bg-red-950/30"
         >
-          <div className="space-y-0.5">
+          <div className="space-y-1.5">
             <div className="text-sm font-bold text-red-700 dark:text-red-300">
               ⚠️ မတင်နိုင်သေးသော မှတ်တမ်း {blockedItems.length} ခု
             </div>
@@ -2281,14 +2281,14 @@ export default function EntriesPage() {
                     )}
                   </div>
                   {bottleOnlyRow ? (
-                    <div className="mt-0.5 text-sm text-stone-500 dark:text-neutral-400">
+                    <div className="mt-1 text-sm text-stone-500 dark:text-neutral-400">
                       {r.entry_date}
                       {time12h ? ` · ${time12h}` : ''} · ပြန်အပ် {r.returned_qty} ဗူး
                       {r.notes ? ` · ${r.notes}` : ''}
                     </div>
                   ) : (
                     <>
-                      <div className="mt-0.5 text-sm text-stone-500 dark:text-neutral-400">
+                      <div className="mt-1 text-sm text-stone-500 dark:text-neutral-400">
                         {r.entry_date}
                         {time12h ? ` · ${time12h}` : ''} · ပို့ {r.delivered_qty} · ပြန် {r.returned_qty} ·{' '}
                         {formatMMK(r.unit_price)}/ဗူး
