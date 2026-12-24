@@ -59,6 +59,19 @@ import {
   summarizeLinkedPayments,
   type LinkedPaymentSplit,
 } from '../lib/entrySafety'
+import {
+  AlertTriangle,
+  Banknote,
+  CheckCircle2,
+  Clock,
+  Lock,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  Truck,
+} from 'lucide-react'
+import { ICON_STROKE, WaterBottle20LIcon } from '../components/icons'
 import { MoneyInput } from '../components/MoneyInput'
 import {
   Banner,
@@ -127,7 +140,7 @@ const RENDER_PAGE_SIZE = 200
 const LINKED_PAYMENT_CHUNK_SIZE = 400
 
 const compactSelectCls =
-  'min-h-[44px] rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm shadow-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/40 dark:border-neutral-700 dark:bg-neutral-900'
+  'min-h-[44px] rounded-xl border border-slate-300/85 bg-white/85 px-3 py-2 text-sm text-[#0c2338] shadow-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/35 dark:border-sky-300/20 dark:bg-slate-900/70 dark:text-sky-50'
 
 export default function EntriesPage() {
   const { profile, isPrimaryOwner, isOM, isStaffPlus } = useAuth()
@@ -135,6 +148,7 @@ export default function EntriesPage() {
   const canWrite = isStaffPlus
   const isAgent = !canWrite && profile?.role === 'agent'
   const isOwner = isPrimaryOwner
+  const [mobileTab, setMobileTab] = useState<'new' | 'list'>('new')
 
   // Live Yangon today string, refreshed on visibilitychange / focus (U18/E7).
   const [todayStr, setTodayStr] = useState(() => todayYangon())
@@ -997,8 +1011,9 @@ export default function EntriesPage() {
     const lockReason = rowLockReason(r)
     if (lockReason) {
       return (
-        <span className="inline-flex items-center gap-1 rounded-lg bg-stone-100 px-2.5 py-1 text-xs font-medium text-stone-500 dark:bg-neutral-800 dark:text-neutral-400">
-          ပိတ်ထား · {lockReason}
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200/80 bg-white/70 px-2.5 py-1 text-xs font-medium text-slate-600 dark:border-sky-300/15 dark:bg-slate-900/50 dark:text-sky-200/75">
+          <Lock className="h-3.5 w-3.5 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+          <span>ပိတ်ထား · {lockReason}</span>
         </span>
       )
     }
@@ -1008,9 +1023,10 @@ export default function EntriesPage() {
         <button
           type="button"
           onClick={() => void startEdit(r)}
-          className="inline-flex min-h-[44px] items-center rounded-lg bg-brand-50 px-3.5 font-medium text-brand-700 transition active:scale-[0.98] dark:bg-brand-950/50 dark:text-brand-300"
+          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-sky-200/90 bg-sky-50/85 px-3.5 text-sm font-semibold text-brand-700 transition hover:bg-sky-100/90 active:scale-[0.98] dark:border-sky-400/25 dark:bg-sky-950/50 dark:text-sky-300 dark:hover:bg-sky-900/60"
         >
-          ပြင်ရန်
+          <Pencil className="h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+          <span>ပြင်ရန်</span>
         </button>
         <button
           type="button"
@@ -1021,9 +1037,10 @@ export default function EntriesPage() {
             setDeleteReason('')
             setRowMsg(null)
           }}
-          className="inline-flex min-h-[44px] items-center rounded-lg bg-red-50 px-3.5 font-medium text-red-600 transition active:scale-[0.98] dark:bg-red-950/40 dark:text-red-400"
+          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-red-200/90 bg-red-50/85 px-3.5 text-sm font-semibold text-red-700 transition hover:bg-red-100/90 active:scale-[0.98] dark:border-red-500/30 dark:bg-red-950/45 dark:text-red-300 dark:hover:bg-red-950/70"
         >
-          ဖျက်ရန်
+          <Trash2 className="h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+          <span>ဖျက်ရန်</span>
         </button>
       </div>
     )
@@ -1033,7 +1050,7 @@ export default function EntriesPage() {
     if (!canWrite || rowLockReason(r) !== null) return null
     if (confirmId === r.id) {
       return (
-        <div className="space-y-2 rounded-xl border border-red-200 bg-red-50/60 p-3 dark:border-red-900 dark:bg-red-950/20">
+        <div className="space-y-2 rounded-xl border border-red-300/80 bg-red-50/80 p-3.5 dark:border-red-500/35 dark:bg-red-950/40">
           <input
             value={deleteReason}
             onChange={(e) => setDeleteReason(e.target.value)}
@@ -1041,7 +1058,7 @@ export default function EntriesPage() {
             className={inputCls}
           />
           {rowMsg && (
-            <p className="text-sm text-red-600" role="alert">
+            <p className="text-sm text-red-600 dark:text-red-400" role="alert">
               {rowMsg}
             </p>
           )}
@@ -1157,17 +1174,18 @@ export default function EntriesPage() {
       ])
 
       return (
-        <div className="space-y-2.5 rounded-xl border border-stone-200 bg-stone-50/70 p-3.5 dark:border-neutral-800 dark:bg-neutral-800/40">
+        <div className="space-y-2.5 rounded-2xl border border-slate-200/85 bg-white/70 p-3.5 dark:border-sky-300/15 dark:bg-slate-900/55">
           <div className="flex flex-wrap items-baseline justify-between gap-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-semibold">မှတ်တမ်း ပြင်ရန်</span>
+              <span className="font-semibold text-[#0c2338] dark:text-sky-50">မှတ်တမ်း ပြင်ရန်</span>
               {bottleOnlyEdit && (
-                <span className="rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-semibold text-brand-700 dark:bg-brand-950/60 dark:text-brand-300">
-                  ဗူးခွံသီးသန့် ပြန်ယူ
+                <span className="inline-flex items-center gap-1 rounded-full bg-sky-100/90 px-2.5 py-0.5 text-xs font-semibold text-brand-700 dark:bg-sky-900/60 dark:text-sky-300">
+                  <WaterBottle20LIcon className="h-3.5 w-3.5 shrink-0" strokeWidth={ICON_STROKE} />
+                  <span>ဗူးခွံသီးသန့် ပြန်ယူ</span>
                 </span>
               )}
             </div>
-            <div className="text-xs text-stone-500 dark:text-neutral-400">
+            <div className="text-xs text-slate-600 dark:text-sky-200/75">
               ကိုယ်စားလှယ်: {r.agent_name ?? agentName(r.agent_id)} (ပြောင်း၍ မရပါ)
             </div>
           </div>
@@ -1232,7 +1250,7 @@ export default function EntriesPage() {
                   className={inputCls}
                 />
               </Field>
-              <div className="flex items-center justify-between rounded-xl border border-stone-200 bg-white px-3.5 py-2 text-xs font-medium text-stone-600 dark:border-neutral-700 dark:bg-neutral-900/60 dark:text-neutral-300">
+              <div className="flex items-center justify-between rounded-xl border border-slate-200/85 bg-white/85 px-3.5 py-2 text-xs font-medium text-slate-600 dark:border-sky-300/15 dark:bg-slate-900/70 dark:text-sky-200/80">
                 <span>ဈေးနှုန်း (၁ ဗူး): {formatMMK(r.unit_price)}</span>
                 <span className="tabular-nums">ဒီခရီး ကျသင့်ငွေ: {formatMMK(eNewAmount)}</span>
               </div>
@@ -1240,14 +1258,17 @@ export default function EntriesPage() {
           )}
           {editOverReturn.over && editHeld !== null && (
             <p
-              className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+              className="flex items-start gap-2 rounded-xl border border-amber-300/90 bg-amber-50/90 px-3 py-2 text-xs font-medium text-amber-900 dark:border-amber-500/35 dark:bg-amber-950/50 dark:text-amber-200"
               role="status"
             >
-              သတိ: ပြန်အပ်ဗူး ({eRetNum.toLocaleString('en-US')} ဗူး) သည် ကိုင်ထားနိုင်သည့် ဗူး ({editOverReturn.availableBottles.toLocaleString('en-US')} ဗူး) ထက် ပိုနေပါတယ် — ဆက်သိမ်းနိုင်ပါတယ်
+              <AlertTriangle className="mt-1 h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+              <span>
+                သတိ: ပြန်အပ်ဗူး ({eRetNum.toLocaleString('en-US')} ဗူး) သည် ကိုင်ထားနိုင်သည့် ဗူး ({editOverReturn.availableBottles.toLocaleString('en-US')} ဗူး) ထက် ပိုနေပါတယ် — ဆက်သိမ်းနိုင်ပါတယ်
+              </span>
             </p>
           )}
           {!bottleOnlyEdit && eQtyNum > 0 && editAlloc && (
-            <div className="space-y-1.5 rounded-xl bg-brand-50 px-3 py-2 text-xs dark:bg-brand-950/40">
+            <div className="glass-brand space-y-1.5 rounded-xl border px-3 py-2.5 text-xs">
               <div>
                 ဒီခရီး ကျသင့်ငွေ: {formatMMK(eNewAmount)} · လက်ခံရရှိငွေ: {formatMMK(eCashNum)}
               </div>
@@ -1273,13 +1294,14 @@ export default function EntriesPage() {
           {editAbnormal.abnormal && editAbnormal.message && (
             <p
               role="status"
-              className="rounded-xl border border-amber-400 bg-amber-100/80 px-3 py-2 text-xs font-semibold text-amber-900 dark:border-amber-700 dark:bg-amber-900/40 dark:text-amber-200"
+              className="flex items-start gap-2 rounded-xl border border-amber-400/90 bg-amber-100/85 px-3 py-2 text-xs font-semibold text-amber-950 dark:border-amber-500/40 dark:bg-amber-950/60 dark:text-amber-200"
             >
-              ⚠️ {editAbnormal.message}
+              <AlertTriangle className="mt-1 h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+              <span>{editAbnormal.message}</span>
             </p>
           )}
           {editZeroCash !== null && (
-            <p className="rounded-xl border border-red-300 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300">
+            <p className="rounded-xl border border-red-300/90 bg-red-50/90 px-3 py-2 text-xs font-semibold text-red-700 dark:border-red-500/35 dark:bg-red-950/50 dark:text-red-300">
               သတိ: ငွေ လုံးဝ မကောက်ရသေးပါ — {formatMMK(editZeroCash)} ကြွေးကျန် အဖြစ် ကျန်ပါမည်
             </p>
           )}
@@ -1303,9 +1325,9 @@ export default function EntriesPage() {
               className={inputCls}
             />
           </Field>
-          <div className="rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs dark:border-neutral-700 dark:bg-neutral-900">
+          <div className="rounded-xl border border-slate-200/85 bg-white/85 px-3 py-2 text-xs dark:border-sky-300/15 dark:bg-slate-900/70">
             {editDiff.length === 0 ? (
-              <span className="text-stone-500 dark:text-neutral-400">ပြောင်းလဲမှု မရှိပါ</span>
+              <span className="text-slate-500 dark:text-sky-200/70">ပြောင်းလဲမှု မရှိပါ</span>
             ) : (
               <ul className="space-y-1.5 tabular-nums">
                 {editDiff.map((d) => (
@@ -1317,12 +1339,12 @@ export default function EntriesPage() {
             )}
           </div>
           {rowMsg && (
-            <p className="text-sm text-red-600" role="alert">
+            <p className="text-sm text-red-600 dark:text-red-400" role="alert">
               {rowMsg}
             </p>
           )}
           {editConfirming ? (
-            <div className="space-y-2 rounded-xl border-2 border-accent-400 bg-accent-50 p-3 text-xs dark:border-accent-700 dark:bg-amber-950/30">
+            <div className="glass-amber space-y-2 rounded-xl border-2 border-accent-400 p-3 text-xs dark:border-accent-700">
               <div className="font-bold">သတိပေးချက် ရှိနေပါသည် — ပြင်ဆင်ချက်ကို အတည်ပြု သိမ်းမလား?</div>
               <div className="flex flex-wrap gap-2">
                 <PrimaryButton
@@ -1378,7 +1400,7 @@ export default function EntriesPage() {
     if (linked.advance > 0) parts.push(`ပိုပေးထားငွေ ${formatMMK(linked.advance)}`)
     if (parts.length === 0) return null
     return (
-      <div className="text-xs text-stone-500 tabular-nums dark:text-neutral-400">
+      <div className="text-xs text-slate-600 tabular-nums dark:text-sky-200/75">
         {parts.join(' · ')}
       </div>
     )
@@ -1452,18 +1474,22 @@ export default function EntriesPage() {
             </PrimaryButton>
           }
         >
-          ⏳ တင်ရန် စောင့်နေသော မှတ်တမ်း {pendingItems.length} ခု
+          <span className="inline-flex items-center gap-2">
+            <Clock className="h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+            <span>တင်ရန် စောင့်နေသော မှတ်တမ်း {pendingItems.length} ခု</span>
+          </span>
         </Banner>
       )}
 
       {canWrite && blockedItems.length > 0 && (
         <section
           role="alert"
-          className="space-y-3 rounded-2xl border border-red-300 bg-red-50/90 p-4 dark:border-red-800 dark:bg-red-950/30"
+          className="space-y-3 rounded-2xl border border-red-300/90 bg-red-50/90 p-4 dark:border-red-500/40 dark:bg-red-950/45"
         >
           <div className="space-y-1.5">
-            <div className="text-sm font-bold text-red-700 dark:text-red-300">
-              ⚠️ မတင်နိုင်သေးသော မှတ်တမ်း {blockedItems.length} ခု
+            <div className="flex items-center gap-2 text-sm font-bold text-red-700 dark:text-red-300">
+              <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+              <span>မတင်နိုင်သေးသော မှတ်တမ်း {blockedItems.length} ခု</span>
             </div>
             <p className="text-xs text-red-700/90 dark:text-red-300/90">
               ဆာဗာ စည်းမျဉ်းကြောင့် ရပ်ထားသော မှတ်တမ်းများ ဖြစ်ပါတယ် — အလိုအလျောက် မဖျက်ပါ။ ပြန်စမ်းနိုင်သည် သို့မဟုတ် ကိုယ်တိုင် ဖယ်ရှားနိုင်ပါတယ်
@@ -1477,15 +1503,15 @@ export default function EntriesPage() {
               return (
                 <li
                   key={`${item.is_legacy ? 'legacy-' : ''}${item.id}`}
-                  className="space-y-2 rounded-xl border border-red-200 bg-white p-3 text-sm dark:border-red-900/70 dark:bg-neutral-900"
+                  className="space-y-2 rounded-xl border border-red-200/80 bg-white/90 p-3 text-sm dark:border-red-500/30 dark:bg-slate-900/75"
                 >
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <span className="font-semibold">{itemAgent}</span>
-                    <span className="text-xs text-stone-500 tabular-nums dark:text-neutral-400">
+                    <span className="font-semibold text-[#0c2338] dark:text-sky-50">{itemAgent}</span>
+                    <span className="text-xs text-slate-600 tabular-nums dark:text-sky-200/75">
                       {p.entry_date}
                     </span>
                   </div>
-                  <div className="text-xs text-stone-700 tabular-nums dark:text-neutral-300">
+                  <div className="text-xs text-slate-700 tabular-nums dark:text-sky-100/85">
                     {isBottleOnlyQueued
                       ? `ဗူးခွံသီးသန့် · ပြန် ${p.returned_qty} ဗူး`
                       : `ပို့ ${p.delivered_qty} ဗူး · ပြန် ${p.returned_qty} ဗူး · လက်ခံငွေ ${formatMMK(p.amount_collected)}`}
@@ -1575,15 +1601,56 @@ export default function EntriesPage() {
         </section>
       )}
 
+      {/* Mobile Liquid Glass Segmented Switch (write roles only; md+ shows full workflow) */}
       {canWrite && (
-        <form onSubmit={onAdd} className={`${cardCls} space-y-3 p-4 lg:p-5`}>
-          <div className="text-base font-semibold">
+        <div
+          role="tablist"
+          aria-label="မြင်ကွင်း ရွေးရန်"
+          className="glass-surface grid grid-cols-2 gap-1.5 rounded-2xl border p-1 md:hidden"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobileTab === 'new'}
+            onClick={() => setMobileTab('new')}
+            className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold transition active:scale-[0.98] ${
+              mobileTab === 'new'
+                ? 'brand-gradient text-white shadow-sm shadow-brand-600/25'
+                : 'text-slate-700 hover:bg-white/70 dark:text-sky-100/85 dark:hover:bg-slate-800/60'
+            }`}
+          >
+            <Plus className="h-4 w-4 shrink-0" strokeWidth={2.2} aria-hidden="true" />
+            <span>အသစ်သွင်း</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobileTab === 'list'}
+            onClick={() => setMobileTab('list')}
+            className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold tabular-nums transition active:scale-[0.98] ${
+              mobileTab === 'list'
+                ? 'brand-gradient text-white shadow-sm shadow-brand-600/25'
+                : 'text-slate-700 hover:bg-white/70 dark:text-sky-100/85 dark:hover:bg-slate-800/60'
+            }`}
+          >
+            <Clock className="h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+            <span>မှတ်တမ်း ({visibleRows.length.toLocaleString('en-US')})</span>
+          </button>
+        </div>
+      )}
+
+      {canWrite && (
+        <form
+          onSubmit={onAdd}
+          className={`${cardCls} space-y-3 p-4 lg:p-5 ${mobileTab === 'new' ? '' : 'hidden md:block'}`}
+        >
+          <div className="text-base font-semibold text-[#0c2338] dark:text-sky-50">
             {isOwner ? 'မှတ်တမ်းအသစ်' : 'ယနေ့ မှတ်တမ်းအသစ်'}
           </div>
           <div
             role="group"
             aria-label="အမျိုးအစား"
-            className="grid grid-cols-2 gap-1.5 rounded-xl bg-stone-100 p-1 dark:bg-neutral-800/80"
+            className="grid grid-cols-2 gap-1.5 rounded-2xl border border-slate-200/80 bg-white/65 p-1 dark:border-sky-300/15 dark:bg-slate-900/55"
           >
             <button
               type="button"
@@ -1598,13 +1665,14 @@ export default function EntriesPage() {
                 setDupWarning(null)
                 setMsg(null)
               }}
-              className={`min-h-[44px] rounded-lg px-3 py-2 text-sm font-semibold transition ${
+              className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-sm font-semibold transition active:scale-[0.98] ${
                 !isBottleOnly
-                  ? 'bg-white text-brand-700 shadow-sm dark:bg-neutral-900 dark:text-brand-300'
-                  : 'text-stone-600 hover:text-stone-900 dark:text-neutral-300 dark:hover:text-white'
+                  ? 'brand-gradient text-white shadow-sm shadow-brand-600/25'
+                  : 'text-slate-700 hover:bg-white/80 dark:text-sky-100/85 dark:hover:bg-slate-800/60'
               }`}
             >
-              ရေပို့ + ဗူးခွံယူ
+              <Truck className="h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+              <span>ရေပို့ + ဗူးခွံယူ</span>
             </button>
             <button
               type="button"
@@ -1619,13 +1687,14 @@ export default function EntriesPage() {
                 setDupWarning(null)
                 setMsg(null)
               }}
-              className={`min-h-[44px] rounded-lg px-3 py-2 text-sm font-semibold transition ${
+              className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-sm font-semibold transition active:scale-[0.98] ${
                 isBottleOnly
-                  ? 'bg-white text-brand-700 shadow-sm dark:bg-neutral-900 dark:text-brand-300'
-                  : 'text-stone-600 hover:text-stone-900 dark:text-neutral-300 dark:hover:text-white'
+                  ? 'brand-gradient text-white shadow-sm shadow-brand-600/25'
+                  : 'text-slate-700 hover:bg-white/80 dark:text-sky-100/85 dark:hover:bg-slate-800/60'
               }`}
             >
-              ဗူးခွံသီးသန့် ပြန်ယူ
+              <WaterBottle20LIcon className="h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} />
+              <span>ဗူးခွံသီးသန့် ပြန်ယူ</span>
             </button>
           </div>
           {isOwner && (
@@ -1643,18 +1712,32 @@ export default function EntriesPage() {
               />
             </Field>
           )}
-          {backdateBanner && <Banner tone="amber">⚠️ {backdateBanner}</Banner>}
+          {backdateBanner && (
+            <Banner tone="amber">
+              <span className="inline-flex items-start gap-2">
+                <AlertTriangle className="mt-1 h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+                <span>{backdateBanner}</span>
+              </span>
+            </Banner>
+          )}
 
           {/* Agent picker with code/name search filter + code-sorted options (U7/E12) */}
           <Field label="ကိုယ်စားလှယ်">
             <div className="space-y-1.5">
-              <input
-                type="search"
-                value={agentSearch}
-                onChange={(e) => setAgentSearch(e.target.value)}
-                placeholder="ကုဒ် သို့မဟုတ် အမည် ရှာရန်..."
-                className={inputCls}
-              />
+              <div className="relative">
+                <Search
+                  className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 dark:text-sky-300/60"
+                  strokeWidth={ICON_STROKE}
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  value={agentSearch}
+                  onChange={(e) => setAgentSearch(e.target.value)}
+                  placeholder="ကုဒ် သို့မဟုတ် အမည် ရှာရန်..."
+                  className={`${inputCls} pl-10`}
+                />
+              </div>
               <select
                 value={agentId}
                 onChange={(e) => {
@@ -1687,16 +1770,17 @@ export default function EntriesPage() {
             {selectedAgent && (
               <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
                 {selectedHeld !== null && (
-                  <span className="inline-flex items-center rounded-lg bg-stone-100 px-2.5 py-1 font-medium text-stone-700 tabular-nums dark:bg-neutral-800 dark:text-neutral-200">
-                    လက်ရှိ ကိုင်ထားသော ဗူး: {selectedHeld.toLocaleString('en-US')} ဗူး
+                  <span className="inline-flex items-center gap-1 rounded-xl border border-slate-200/80 bg-white/75 px-2.5 py-1 font-medium text-slate-700 tabular-nums dark:border-sky-300/15 dark:bg-slate-900/60 dark:text-sky-100">
+                    <WaterBottle20LIcon className="h-3.5 w-3.5 shrink-0 text-brand-600 dark:text-sky-400" strokeWidth={ICON_STROKE} />
+                    <span>လက်ရှိ ကိုင်ထားသော ဗူး: {selectedHeld.toLocaleString('en-US')} ဗူး</span>
                   </span>
                 )}
                 {!isBottleOnly && (
                   <span
-                    className={`inline-flex items-center rounded-lg px-2.5 py-1 font-medium tabular-nums ${
+                    className={`inline-flex items-center rounded-xl border px-2.5 py-1 font-medium tabular-nums ${
                       selectedDepositRemaining !== null && selectedDepositRemaining <= 0
-                        ? 'bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-300'
-                        : 'bg-stone-100 text-stone-700 dark:bg-neutral-800 dark:text-neutral-200'
+                        ? 'border-red-200/90 bg-red-50/90 text-red-700 dark:border-red-500/35 dark:bg-red-950/50 dark:text-red-300'
+                        : 'border-slate-200/80 bg-white/75 text-slate-700 dark:border-sky-300/15 dark:bg-slate-900/60 dark:text-sky-100'
                     }`}
                   >
                     {selectedDepositRemaining !== null
@@ -1705,7 +1789,7 @@ export default function EntriesPage() {
                   </span>
                 )}
                 {!isBottleOnly && balanceState === 'loading' && (
-                  <span className="inline-flex items-center rounded-lg bg-stone-100 px-2.5 py-1 font-medium text-stone-500 dark:bg-neutral-800 dark:text-neutral-400">
+                  <span className="inline-flex items-center rounded-xl border border-slate-200/80 bg-white/70 px-2.5 py-1 font-medium text-slate-500 dark:border-sky-300/15 dark:bg-slate-900/50 dark:text-sky-200/75">
                     လက်ကျန် စစ်နေပါသည်...
                   </span>
                 )}
@@ -1713,24 +1797,25 @@ export default function EntriesPage() {
                   <button
                     type="button"
                     onClick={() => setBalanceTick((t) => t + 1)}
-                    className="inline-flex items-center rounded-lg bg-red-50 px-2.5 py-1 font-semibold text-red-700 underline dark:bg-red-950/50 dark:text-red-300"
+                    className="inline-flex min-h-[36px] items-center rounded-xl border border-red-200/90 bg-red-50/90 px-2.5 py-1 font-semibold text-red-700 underline dark:border-red-500/35 dark:bg-red-950/50 dark:text-red-300"
                   >
                     လက်ကျန် ဖတ်မရပါ — ပြန်စမ်းပါ
                   </button>
                 )}
                 {!isBottleOnly && agentBalance !== null && agentBalance > 0 && (
-                  <span className="inline-flex items-center rounded-lg bg-red-50 px-2.5 py-1 font-semibold text-red-700 tabular-nums dark:bg-red-950/50 dark:text-red-300">
+                  <span className="inline-flex items-center rounded-xl border border-red-200/90 bg-red-50/90 px-2.5 py-1 font-semibold text-red-700 tabular-nums dark:border-red-500/35 dark:bg-red-950/50 dark:text-red-300">
                     ကြွေးဟောင်း: {formatMMK(agentBalance)}
                   </span>
                 )}
                 {!isBottleOnly && agentBalance !== null && agentBalance < 0 && (
-                  <span className="inline-flex items-center rounded-lg bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-700 tabular-nums dark:bg-emerald-950/50 dark:text-emerald-300">
+                  <span className="inline-flex items-center rounded-xl border border-emerald-200/90 bg-emerald-50/90 px-2.5 py-1 font-semibold text-emerald-700 tabular-nums dark:border-emerald-500/35 dark:bg-emerald-950/50 dark:text-emerald-300">
                     ပိုပေးထားငွေ: {formatMMK(-agentBalance)}
                   </span>
                 )}
                 {!isBottleOnly && agentBalance === 0 && (
-                  <span className="inline-flex items-center rounded-lg bg-stone-100 px-2.5 py-1 font-medium text-stone-600 dark:bg-neutral-800 dark:text-neutral-300">
-                    ကြွေးကျန်မရှိ
+                  <span className="inline-flex items-center gap-1 rounded-xl border border-emerald-200/80 bg-emerald-50/75 px-2.5 py-1 font-medium text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-950/40 dark:text-emerald-300">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+                    <span>ကြွေးကျန်မရှိ</span>
                   </span>
                 )}
               </div>
@@ -1748,7 +1833,7 @@ export default function EntriesPage() {
               }}
               className={`${inputCls} ${
                 receiverDiffersFromSelf
-                  ? 'border-amber-500 bg-amber-50/80 ring-2 ring-amber-400/50 dark:border-amber-500 dark:bg-amber-950/40'
+                  ? 'border-amber-500 bg-amber-50/85 ring-2 ring-amber-400/50 dark:border-amber-500 dark:bg-amber-950/45'
                   : ''
               }`}
             >
@@ -1761,9 +1846,10 @@ export default function EntriesPage() {
             {receiverDiffersFromSelf && (
               <p
                 role="status"
-                className="mt-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200"
+                className="mt-1.5 flex items-start gap-2 rounded-xl border border-amber-300/90 bg-amber-50/90 px-3 py-1.5 text-xs font-semibold text-amber-900 dark:border-amber-500/35 dark:bg-amber-950/50 dark:text-amber-200"
               >
-                ⚠️ လက်ခံသူ: {chosenReceiverName} (သင် မဟုတ်ပါ)
+                <AlertTriangle className="mt-1 h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+                <span>လက်ခံသူ: {chosenReceiverName} (သင် မဟုတ်ပါ)</span>
               </p>
             )}
           </Field>
@@ -1784,11 +1870,14 @@ export default function EntriesPage() {
               </Field>
               {createOverReturn.over && selectedHeld !== null && (
                 <p
-                  className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+                  className="flex items-start gap-2 rounded-xl border border-amber-300/90 bg-amber-50/90 px-3.5 py-2 text-sm text-amber-900 dark:border-amber-500/35 dark:bg-amber-950/50 dark:text-amber-200"
                   role="status"
                 >
-                  သတိ: လက်ရှိ ကိုင်ထားဗူး ({selectedHeld.toLocaleString('en-US')} ဗူး) ထက်
-                  ပိုနေပါတယ် — ဆက်သိမ်းနိုင်ပါတယ်
+                  <AlertTriangle className="mt-1 h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  <span>
+                    သတိ: လက်ရှိ ကိုင်ထားဗူး ({selectedHeld.toLocaleString('en-US')} ဗူး) ထက်
+                    ပိုနေပါတယ် — ဆက်သိမ်းနိုင်ပါတယ်
+                  </span>
                 </p>
               )}
             </>
@@ -1831,24 +1920,27 @@ export default function EntriesPage() {
               {/* Over-return warning in delivery mode too (U4/E8) */}
               {createOverReturn.over && selectedHeld !== null && (
                 <p
-                  className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+                  className="flex items-start gap-2 rounded-xl border border-amber-300/90 bg-amber-50/90 px-3.5 py-2 text-sm text-amber-900 dark:border-amber-500/35 dark:bg-amber-950/50 dark:text-amber-200"
                   role="status"
                 >
-                  သတိ: ပြန်အပ်ဗူး ({returnedQty.toLocaleString('en-US')} ဗူး) သည် ကိုင်ထားနိုင်သည့် ဗူး ({createOverReturn.availableBottles.toLocaleString('en-US')} ဗူး) ထက် ပိုနေပါတယ် — ဆက်သိမ်းနိုင်ပါတယ်
+                  <AlertTriangle className="mt-1 h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  <span>
+                    သတိ: ပြန်အပ်ဗူး ({returnedQty.toLocaleString('en-US')} ဗူး) သည် ကိုင်ထားနိုင်သည့် ဗူး ({createOverReturn.availableBottles.toLocaleString('en-US')} ဗူး) ထက် ပိုနေပါတယ် — ဆက်သိမ်းနိုင်ပါတယ်
+                  </span>
                 </p>
               )}
 
               {/* Read-only unit price & today's delivery charge */}
-              <div className="flex items-center justify-between rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-sm dark:border-neutral-800 dark:bg-neutral-800/60">
-                <span className="text-stone-600 dark:text-neutral-300">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-white/70 px-3.5 py-2.5 text-sm dark:border-sky-300/15 dark:bg-slate-900/55">
+                <span className="text-slate-600 dark:text-sky-200/80">
                   ဈေးနှုန်း (၁ ဗူး):{' '}
-                  <strong className="font-semibold text-stone-900 tabular-nums dark:text-white">
+                  <strong className="font-semibold text-[#0c2338] tabular-nums dark:text-sky-50">
                     {selectedAgent ? formatMMK(price) : '—'}
                   </strong>
                 </span>
-                <span className="text-stone-600 dark:text-neutral-300">
+                <span className="text-slate-600 dark:text-sky-200/80">
                   ဒီနေ့ ရေဖိုး:{' '}
-                  <strong className="font-semibold text-stone-900 tabular-nums dark:text-white">
+                  <strong className="font-semibold text-[#0c2338] tabular-nums dark:text-sky-50">
                     {formatMMK(due)}
                   </strong>
                 </span>
@@ -1883,7 +1975,7 @@ export default function EntriesPage() {
                       setConfirming(false)
                       setDupWarning(null)
                     }}
-                    className="shrink-0 min-h-[48px] rounded-xl border border-stone-300 bg-stone-50 px-3.5 text-sm font-semibold text-stone-700 transition hover:bg-stone-100 active:scale-[0.98] dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-700"
+                    className="shrink-0 min-h-[48px] rounded-xl border border-slate-300/85 bg-white/80 px-3.5 text-sm font-semibold text-[#0c2338] shadow-sm transition hover:bg-white active:scale-[0.98] dark:border-sky-300/20 dark:bg-slate-900/65 dark:text-sky-100 dark:hover:bg-slate-800/80"
                   >
                     ငွေမရ (0)
                   </button>
@@ -1905,7 +1997,7 @@ export default function EntriesPage() {
 
           {/* Credit-aware inline summary (U1/U2/U16) */}
           {!isBottleOnly && qty > 0 && (
-            <div className="space-y-1 rounded-xl bg-brand-50 px-3.5 py-2.5 text-sm dark:bg-brand-950/40">
+            <div className="glass-brand space-y-1 rounded-xl border px-3.5 py-2.5 text-sm">
               {creditUsedToday > 0 && (
                 <p className="font-medium text-emerald-700 dark:text-emerald-300">
                   ပိုပေးထားငွေ မှ {formatMMK(creditUsedToday)} ခုနှိမ်သုံးပါမည်
@@ -1931,27 +2023,32 @@ export default function EntriesPage() {
           )}
 
           {msg && (
-            <p className="text-sm text-red-600" role="alert">
+            <p className="text-sm text-red-600 dark:text-red-400" role="alert">
               {msg}
             </p>
           )}
           {!confirming && (
-            <div className="max-md:sticky max-md:bottom-[calc(5.75rem_+_env(safe-area-inset-bottom))] max-md:z-10 max-md:-mx-4 max-md:border-t max-md:border-stone-200/90 max-md:bg-white/95 max-md:px-4 max-md:py-2.5 max-md:backdrop-blur dark:max-md:border-neutral-800 dark:max-md:bg-neutral-900/95">
-              <PrimaryButton type="submit" disabled={busy} className="w-full">
-                သိမ်းရန်
-              </PrimaryButton>
+            <div className="max-md:sticky max-md:bottom-[calc(5.25rem_+_env(safe-area-inset-bottom))] max-md:z-10">
+              <div className="glass-surface-strong rounded-2xl border p-2 shadow-pop md:contents">
+                <PrimaryButton type="submit" disabled={busy} className="w-full">
+                  သိမ်းရန်
+                </PrimaryButton>
+              </div>
             </div>
           )}
 
           {confirming && selectedAgent && (
             <div
               ref={confirmRef}
-              className="space-y-1.5 rounded-2xl border-2 border-accent-400 bg-accent-50 p-4 text-sm dark:border-accent-700 dark:bg-amber-950/30"
+              className="glass-amber space-y-2 rounded-2xl border-2 border-accent-400 p-4 text-sm dark:border-accent-700"
             >
-              <div className="text-base font-bold">သိမ်းမည့် အချက်အလက် စစ်ဆေးပါ</div>
+              <div className="text-base font-bold text-[#0c2338] dark:text-amber-100">
+                သိမ်းမည့် အချက်အလက် စစ်ဆေးပါ
+              </div>
               {receiverDiffersFromSelf && (
-                <p className="rounded-xl border border-amber-400 bg-amber-100/90 px-3 py-1.5 text-xs font-bold text-amber-950 dark:border-amber-600 dark:bg-amber-900/50 dark:text-amber-100">
-                  ⚠️ လက်ခံသူ: {chosenReceiverName} (သင် မဟုတ်ပါ)
+                <p className="flex items-start gap-2 rounded-xl border border-amber-400/90 bg-amber-100/90 px-3 py-1.5 text-xs font-bold text-amber-950 dark:border-amber-500/45 dark:bg-amber-900/55 dark:text-amber-100">
+                  <AlertTriangle className="mt-1 h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  <span>လက်ခံသူ: {chosenReceiverName} (သင် မဟုတ်ပါ)</span>
                 </p>
               )}
               {isBottleOnly ? (
@@ -2033,16 +2130,16 @@ export default function EntriesPage() {
                   </dl>
 
                   {createOverReturn.over && selectedHeld !== null && (
-                    <p className="rounded-xl border border-amber-300 bg-amber-100/80 px-3 py-2 text-xs font-medium text-amber-900 dark:border-amber-700 dark:bg-amber-900/40 dark:text-amber-200">
+                    <p className="rounded-xl border border-amber-300/90 bg-amber-100/85 px-3 py-2 text-xs font-medium text-amber-900 dark:border-amber-500/40 dark:bg-amber-900/45 dark:text-amber-200">
                       သတိ: ပြန်အပ်ဗူး ({returnedQty.toLocaleString('en-US')} ဗူး) သည် ကိုင်ထားနိုင်သည့် ဗူး ({createOverReturn.availableBottles.toLocaleString('en-US')} ဗူး) ထက် ပိုနေပါတယ် — ဆက်သိမ်းနိုင်ပါတယ်
                     </p>
                   )}
 
                   {/* Fail-closed preview while agentBalance is loading or failed (U2/E2) */}
                   {alloc === null ? (
-                    <div className="space-y-2 rounded-xl border border-red-300 bg-white p-3 text-xs dark:border-red-800 dark:bg-neutral-900">
+                    <div className="space-y-2 rounded-xl border border-red-300/90 bg-white/90 p-3 text-xs dark:border-red-500/35 dark:bg-slate-900/80">
                       {balanceState === 'loading' ? (
-                        <p className="font-medium text-stone-600 dark:text-neutral-300">
+                        <p className="font-medium text-slate-600 dark:text-sky-200/80">
                           ကိုယ်စားလှယ် လက်ကျန်ငွေ ဖတ်နေပါသည် — ခဏစောင့်ပါ...
                         </p>
                       ) : (
@@ -2089,13 +2186,14 @@ export default function EntriesPage() {
                       {abnormalCash.abnormal && abnormalCash.message && (
                         <p
                           role="status"
-                          className="rounded-xl border border-amber-400 bg-amber-100/80 px-3 py-2 font-semibold text-amber-900 dark:border-amber-700 dark:bg-amber-900/40 dark:text-amber-200"
+                          className="flex items-start gap-2 rounded-xl border border-amber-400/90 bg-amber-100/85 px-3 py-2 font-semibold text-amber-950 dark:border-amber-500/40 dark:bg-amber-950/60 dark:text-amber-200"
                         >
-                          ⚠️ {abnormalCash.message}
+                          <AlertTriangle className="mt-1 h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+                          <span>{abnormalCash.message}</span>
                         </p>
                       )}
                       {zeroCashDebtWarning !== null && (
-                        <p className="font-semibold text-red-600">
+                        <p className="font-semibold text-red-600 dark:text-red-400">
                           သတိ: ငွေ လုံးဝ မကောက်ရသေးပါ — {formatMMK(zeroCashDebtWarning)} ကြွေးကျန် အဖြစ် ကျန်ပါမည်
                         </p>
                       )}
@@ -2106,9 +2204,10 @@ export default function EntriesPage() {
               {dupWarning && (
                 <div
                   role="alert"
-                  className="space-y-1.5 rounded-xl border border-amber-400 bg-amber-100/90 p-3 text-amber-900 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200"
+                  className="flex items-start gap-2 rounded-xl border border-amber-400/90 bg-amber-100/90 p-3 font-semibold text-amber-950 dark:border-amber-500/45 dark:bg-amber-950/60 dark:text-amber-200"
                 >
-                  <p className="font-semibold">⚠️ {dupWarning}</p>
+                  <AlertTriangle className="mt-1 h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  <span>{dupWarning}</span>
                 </div>
               )}
               <div className="flex gap-2 pt-1.5">
@@ -2143,310 +2242,352 @@ export default function EntriesPage() {
         </form>
       )}
 
-      {/* List controls: Today toggle, month selector, agent filter (U14/E22/E27) */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            aria-pressed={todayOnly}
-            onClick={() => {
-              setTodayOnly((v) => !v)
-              setRenderLimit(RENDER_PAGE_SIZE)
-            }}
-            className={`min-h-[44px] rounded-xl border px-3.5 text-sm font-semibold transition ${
-              todayOnly
-                ? 'border-brand-600 bg-brand-600 text-white shadow-sm'
-                : 'border-stone-300 bg-white text-stone-700 hover:bg-stone-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200'
-            }`}
+      {/* Records list section: mobile switches via segmented tab; md+ and Agents always show */}
+      <div className={`space-y-4 ${canWrite && mobileTab === 'new' ? 'hidden md:block' : ''}`}>
+        {/* List controls: Today toggle, month selector, agent filter (U14/E22/E27) */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              aria-pressed={todayOnly}
+              onClick={() => {
+                setTodayOnly((v) => !v)
+                setRenderLimit(RENDER_PAGE_SIZE)
+              }}
+              className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3.5 text-sm font-semibold transition active:scale-[0.98] ${
+                todayOnly
+                  ? 'brand-gradient border-transparent text-white shadow-sm shadow-brand-600/25'
+                  : 'border-slate-300/85 bg-white/80 text-[#0c2338] hover:bg-white dark:border-sky-300/20 dark:bg-slate-900/65 dark:text-sky-100'
+              }`}
+            >
+              <Clock className="h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+              <span>ယနေ့</span>
+            </button>
+            {!todayOnly && (
+              <select
+                aria-label="လ ရွေးရန်"
+                value={monthFilter}
+                onChange={(e) => {
+                  setMonthFilter(e.target.value)
+                  setRenderLimit(RENDER_PAGE_SIZE)
+                }}
+                className={compactSelectCls}
+              >
+                {monthOpts.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            )}
+            {!isAgent && (
+              <select
+                aria-label="ကိုယ်စားလှယ် စစ်ရန်"
+                value={listAgentFilter}
+                onChange={(e) => {
+                  setListAgentFilter(e.target.value)
+                  setRenderLimit(RENDER_PAGE_SIZE)
+                }}
+                className={compactSelectCls}
+              >
+                <option value="">ကိုယ်စားလှယ် အားလုံး</option>
+                {sortAgentsByCode(agents).map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {formatAgentOptionLabel(a)}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+          <span className="text-sm text-slate-600 tabular-nums dark:text-sky-200/75">
+            {visibleRows.length.toLocaleString('en-US')} ကြိမ်
+          </span>
+        </div>
+
+        {/* Totals strip for currently filtered rows (U14/U3) */}
+        {!loading && !loadError && visibleRows.length > 0 && (
+          <div className="glass-surface grid grid-cols-2 gap-3 rounded-2xl border p-3.5 text-xs sm:grid-cols-4">
+            <div>
+              <div className="flex items-center gap-1 text-slate-600 dark:text-sky-200/75">
+                <Clock className="h-3.5 w-3.5 shrink-0 text-slate-500 dark:text-sky-300/70" strokeWidth={ICON_STROKE} aria-hidden="true" />
+                <span>မှတ်တမ်း</span>
+              </div>
+              <div className="mt-1 text-sm font-bold tabular-nums text-[#0c2338] dark:text-sky-50">
+                {listTotals.count.toLocaleString('en-US')} ကြိမ်
+              </div>
+            </div>
+            <div>
+              <div className="flex items-center gap-1 text-slate-600 dark:text-sky-200/75">
+                <Truck className="h-3.5 w-3.5 shrink-0 text-cyan-600 dark:text-cyan-400" strokeWidth={ICON_STROKE} aria-hidden="true" />
+                <span>ပို့ဗူး</span>
+              </div>
+              <div className="mt-1 text-sm font-bold tabular-nums text-[#0c2338] dark:text-sky-50">
+                {listTotals.delivered.toLocaleString('en-US')} ဗူး
+              </div>
+            </div>
+            <div>
+              <div className="flex items-center gap-1 text-slate-600 dark:text-sky-200/75">
+                <WaterBottle20LIcon className="h-3.5 w-3.5 shrink-0 text-brand-600 dark:text-sky-400" strokeWidth={ICON_STROKE} />
+                <span>ပြန်အပ်ဗူး</span>
+              </div>
+              <div className="mt-1 text-sm font-bold tabular-nums text-[#0c2338] dark:text-sky-50">
+                {listTotals.returned.toLocaleString('en-US')} ဗူး
+              </div>
+            </div>
+            <div>
+              <div className="flex items-center gap-1 text-slate-600 dark:text-sky-200/75">
+                <Banknote className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" strokeWidth={ICON_STROKE} aria-hidden="true" />
+                <span>{isAgent ? 'စုစုပေါင်း ပေးချေငွေ' : 'စုစုပေါင်း လက်ခံငွေ'}</span>
+              </div>
+              <div className="mt-1 text-sm font-bold text-brand-700 tabular-nums dark:text-sky-300">
+                {formatMMK(listTotals.totalCash)}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {loadError ? (
+          <Banner
+            tone="red"
+            action={
+              <SecondaryButton size="sm" onClick={() => void loadEntries()} className="shrink-0">
+                ပြန်စမ်းပါ
+              </SecondaryButton>
+            }
           >
-            ယနေ့
-          </button>
-          {!todayOnly && (
-            <select
-              aria-label="လ ရွေးရန်"
-              value={monthFilter}
-              onChange={(e) => {
-                setMonthFilter(e.target.value)
-                setRenderLimit(RENDER_PAGE_SIZE)
-              }}
-              className={compactSelectCls}
-            >
-              {monthOpts.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          )}
-          {!isAgent && (
-            <select
-              aria-label="ကိုယ်စားလှယ် စစ်ရန်"
-              value={listAgentFilter}
-              onChange={(e) => {
-                setListAgentFilter(e.target.value)
-                setRenderLimit(RENDER_PAGE_SIZE)
-              }}
-              className={compactSelectCls}
-            >
-              <option value="">ကိုယ်စားလှယ် အားလုံး</option>
-              {sortAgentsByCode(agents).map((a) => (
-                <option key={a.id} value={a.id}>
-                  {formatAgentOptionLabel(a)}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
-        <span className="text-sm text-stone-500 tabular-nums dark:text-neutral-400">
-          {visibleRows.length.toLocaleString('en-US')} ကြိမ်
-        </span>
-      </div>
-
-      {/* Totals strip for currently filtered rows (U14/U3) */}
-      {!loading && !loadError && visibleRows.length > 0 && (
-        <div className="grid grid-cols-2 gap-2 rounded-2xl border border-stone-200 bg-white p-3 text-xs sm:grid-cols-4 dark:border-neutral-800 dark:bg-neutral-900">
-          <div>
-            <div className="text-stone-500 dark:text-neutral-400">မှတ်တမ်း</div>
-            <div className="text-sm font-bold tabular-nums">{listTotals.count.toLocaleString('en-US')} ကြိမ်</div>
-          </div>
-          <div>
-            <div className="text-stone-500 dark:text-neutral-400">ပို့ဗူး</div>
-            <div className="text-sm font-bold tabular-nums">{listTotals.delivered.toLocaleString('en-US')} ဗူး</div>
-          </div>
-          <div>
-            <div className="text-stone-500 dark:text-neutral-400">ပြန်အပ်ဗူး</div>
-            <div className="text-sm font-bold tabular-nums">{listTotals.returned.toLocaleString('en-US')} ဗူး</div>
-          </div>
-          <div>
-            <div className="text-stone-500 dark:text-neutral-400">
-              {isAgent ? 'စုစုပေါင်း ပေးချေငွေ' : 'စုစုပေါင်း လက်ခံငွေ'}
-            </div>
-            <div className="text-sm font-bold text-brand-700 tabular-nums dark:text-brand-300">
-              {formatMMK(listTotals.totalCash)}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {loadError ? (
-        <Banner
-          tone="red"
-          action={
-            <SecondaryButton size="sm" onClick={() => void loadEntries()} className="shrink-0">
-              ပြန်စမ်းပါ
-            </SecondaryButton>
-          }
-        >
-          {loadError}
-        </Banner>
-      ) : loading ? (
-        <LoadingState
-          text={
-            !todayOnly && monthFilter === 'all'
-              ? 'မှတ်တမ်း အားလုံး ဖတ်နေပါတယ် — ၅ နှစ်စာ မို့ ခဏ ကြာနိုင်ပါတယ်…'
-              : undefined
-          }
-        />
-      ) : visibleRows.length === 0 ? (
-        <EmptyState
-          text={
-            todayOnly
-              ? 'ယနေ့ မှတ်တမ်း မရှိသေးပါ'
-              : monthFilter === 'all'
-                ? 'မှတ်တမ်း မရှိသေးပါ'
-                : 'ရွေးထားသော လတွင် မှတ်တမ်း မရှိပါ'
-          }
-        />
-      ) : (
-        <>
-          {/* Mobile / tablet: cards. */}
-          <ul className="space-y-2.5 lg:hidden">
-            {displayRows.map((r) => {
-              const bottleOnlyRow = isBottleOnlyEntry(r)
-              const rec = directory ? receiverName(directory, r) : null
-              const linked = linkedByEntry.get(r.id)
-              const visitTotalCash = r.amount_collected + (linked?.total ?? 0)
-              const time12h = formatTime12hYangon(r.created_at)
-              const tripDue = Math.max(0, r.amount - r.amount_collected)
-              return (
-                <li key={r.id} className={`${cardCls} p-3.5`}>
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="font-semibold">{r.agent_name ?? agentName(r.agent_id)}</div>
-                    {bottleOnlyRow ? (
-                      <span className="rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-semibold text-brand-700 dark:bg-brand-950/60 dark:text-brand-300">
-                        ဗူးခွံသီးသန့် ပြန်ယူ
-                      </span>
-                    ) : (
-                      <div className="font-bold tabular-nums">{formatMMK(r.amount)}</div>
-                    )}
-                  </div>
-                  {bottleOnlyRow ? (
-                    <div className="mt-1 text-sm text-stone-500 dark:text-neutral-400">
-                      {r.entry_date}
-                      {time12h ? ` · ${time12h}` : ''} · ပြန်အပ် {r.returned_qty} ဗူး
-                      {r.notes ? ` · ${r.notes}` : ''}
+            {loadError}
+          </Banner>
+        ) : loading ? (
+          <LoadingState
+            text={
+              !todayOnly && monthFilter === 'all'
+                ? 'မှတ်တမ်း အားလုံး ဖတ်နေပါတယ် — ၅ နှစ်စာ မို့ ခဏ ကြာနိုင်ပါတယ်…'
+                : undefined
+            }
+          />
+        ) : visibleRows.length === 0 ? (
+          <EmptyState
+            text={
+              todayOnly
+                ? 'ယနေ့ မှတ်တမ်း မရှိသေးပါ'
+                : monthFilter === 'all'
+                  ? 'မှတ်တမ်း မရှိသေးပါ'
+                  : 'ရွေးထားသော လတွင် မှတ်တမ်း မရှိပါ'
+            }
+          />
+        ) : (
+          <>
+            {/* Mobile / tablet: cards. */}
+            <ul className="space-y-2.5 lg:hidden">
+              {displayRows.map((r) => {
+                const bottleOnlyRow = isBottleOnlyEntry(r)
+                const rec = directory ? receiverName(directory, r) : null
+                const linked = linkedByEntry.get(r.id)
+                const visitTotalCash = r.amount_collected + (linked?.total ?? 0)
+                const time12h = formatTime12hYangon(r.created_at)
+                const tripDue = Math.max(0, r.amount - r.amount_collected)
+                return (
+                  <li key={r.id} className={`${cardCls} p-3.5`}>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="font-semibold text-[#0c2338] dark:text-sky-50">
+                        {r.agent_name ?? agentName(r.agent_id)}
+                      </div>
+                      {bottleOnlyRow ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-sky-100/90 px-2.5 py-0.5 text-xs font-semibold text-brand-700 dark:bg-sky-900/60 dark:text-sky-300">
+                          <WaterBottle20LIcon className="h-3.5 w-3.5 shrink-0" strokeWidth={ICON_STROKE} />
+                          <span>ဗူးခွံသီးသန့် ပြန်ယူ</span>
+                        </span>
+                      ) : (
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${
+                              tripDue > 0
+                                ? 'bg-red-100/90 text-red-700 dark:bg-red-950/60 dark:text-red-300'
+                                : 'bg-emerald-100/90 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                            }`}
+                          >
+                            {tripDue === 0 && (
+                              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+                            )}
+                            <span>{tripDue > 0 ? 'ကျန်' : 'ရှင်းပြီး'}</span>
+                          </span>
+                          <span className="font-bold tabular-nums text-[#0c2338] dark:text-sky-50">
+                            {formatMMK(r.amount)}
+                          </span>
+                        </div>
+                      )}
                     </div>
-                  ) : (
-                    <>
-                      <div className="mt-1 text-sm text-stone-500 dark:text-neutral-400">
+                    {bottleOnlyRow ? (
+                      <div className="mt-1 text-sm text-slate-600 dark:text-sky-200/75">
                         {r.entry_date}
-                        {time12h ? ` · ${time12h}` : ''} · ပို့ {r.delivered_qty} · ပြန် {r.returned_qty} ·{' '}
-                        {formatMMK(r.unit_price)}/ဗူး
+                        {time12h ? ` · ${time12h}` : ''} · ပြန်အပ် {r.returned_qty} ဗူး
                         {r.notes ? ` · ${r.notes}` : ''}
                       </div>
-                      <div className="text-sm text-stone-500 dark:text-neutral-400">
-                        {isAgent ? 'ပေးချေပြီး' : 'လက်ခံရရှိငွေ'}{' '}
-                        <span className="font-semibold text-stone-800 tabular-nums dark:text-neutral-200">
-                          {formatMMK(visitTotalCash)}
-                        </span>{' '}
-                        · {isAgent ? 'ကျန်ပေးရန်' : 'ဒီခရီး ကျန်ကြွေး'}{' '}
-                        <span
-                          className={
-                            tripDue > 0
-                              ? 'font-semibold text-red-600 tabular-nums dark:text-red-400'
-                              : 'font-medium tabular-nums'
-                          }
-                        >
-                          {formatMMK(tripDue)}
-                        </span>
+                    ) : (
+                      <>
+                        <div className="mt-1 text-sm text-slate-600 dark:text-sky-200/75">
+                          {r.entry_date}
+                          {time12h ? ` · ${time12h}` : ''} · ပို့ {r.delivered_qty} · ပြန် {r.returned_qty} ·{' '}
+                          {formatMMK(r.unit_price)}/ဗူး
+                          {r.notes ? ` · ${r.notes}` : ''}
+                        </div>
+                        <div className="mt-1 text-sm text-slate-600 dark:text-sky-200/75">
+                          {isAgent ? 'ပေးချေပြီး' : 'လက်ခံရရှိငွေ'}{' '}
+                          <span className="font-semibold text-[#0c2338] tabular-nums dark:text-sky-50">
+                            {formatMMK(visitTotalCash)}
+                          </span>{' '}
+                          · {isAgent ? 'ကျန်ပေးရန်' : 'ဒီခရီး ကျန်ကြွေး'}{' '}
+                          <span
+                            className={
+                              tripDue > 0
+                                ? 'font-semibold text-red-600 tabular-nums dark:text-red-400'
+                                : 'font-medium tabular-nums'
+                            }
+                          >
+                            {formatMMK(tripDue)}
+                          </span>
+                        </div>
+                        {renderCashSplitSubline(r, linked)}
+                      </>
+                    )}
+                    {rec && (!isAgent || visitTotalCash > 0 || bottleOnlyRow) && (
+                      <div className="mt-1 text-sm text-slate-600 dark:text-sky-200/75">
+                        လက်ခံသူ: {rec}
                       </div>
-                      {renderCashSplitSubline(r, linked)}
-                    </>
-                  )}
-                  {rec && (!isAgent || visitTotalCash > 0 || bottleOnlyRow) && (
-                    <div className="text-sm text-stone-500 dark:text-neutral-400">
-                      လက်ခံသူ: {rec}
-                    </div>
-                  )}
-                  <div className="mt-2.5 empty:hidden">{rowButtons(r)}</div>
-                  <div className="mt-2.5 empty:hidden">{rowPanel(r)}</div>
-                </li>
-              )
-            })}
-          </ul>
+                    )}
+                    <div className="mt-2.5 empty:hidden">{rowButtons(r)}</div>
+                    <div className="mt-2.5 empty:hidden">{rowPanel(r)}</div>
+                  </li>
+                )
+              })}
+            </ul>
 
-          {/* Desktop: table. */}
-          <div className={`${cardCls} hidden overflow-x-auto lg:block`}>
-            <table className="w-full min-w-[940px] text-sm">
-              <thead>
-                <tr className="border-b border-stone-200 bg-stone-50/80 text-left text-stone-500 dark:border-neutral-800 dark:bg-neutral-800/50 dark:text-neutral-400">
-                  <th className={`${thCls} pl-4`}>ကိုယ်စားလှယ်</th>
-                  <th className={thCls}>ရက်စွဲ / အချိန်</th>
-                  <th className={`${thCls} text-right`}>ပို့သည့် ဗူး</th>
-                  <th className={`${thCls} text-right`}>ပြန်အပ်သည့် ဗူး</th>
-                  <th className={`${thCls} text-right`}>ဈေးနှုန်း (၁ ဗူး)</th>
-                  <th className={`${thCls} text-right`}>
-                    {isAgent ? 'ပေးရန် စုစုပေါင်း' : 'ဒီခရီး ကျသင့်ငွေ'}
-                  </th>
-                  <th className={`${thCls} text-right`}>
-                    {isAgent ? 'ပေးချေပြီး (ကျပ်)' : 'လက်ခံရရှိငွေ (ကျပ်)'}
-                  </th>
-                  <th className={`${thCls} text-right`}>
-                    {isAgent ? 'ကျန်ပေးရန်' : 'ဒီခရီး ကျန်ကြွေး'}
-                  </th>
-                  <th className={`${thCls} pr-4`}>
-                    <span className="sr-only">လုပ်ဆောင်ချက်</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {displayRows.map((r) => {
-                  const panel = rowPanel(r)
-                  const bottleOnlyRow = isBottleOnlyEntry(r)
-                  const rec = directory ? receiverName(directory, r) : null
-                  const linked = linkedByEntry.get(r.id)
-                  const visitTotalCash = r.amount_collected + (linked?.total ?? 0)
-                  const time12h = formatTime12hYangon(r.created_at)
-                  const tripDue = Math.max(0, r.amount - r.amount_collected)
-                  return (
-                    <Fragment key={r.id}>
-                      <tr className="border-b border-stone-100 align-top last:border-0 dark:border-neutral-800/70">
-                        <td className="px-3 py-3 pl-4">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-medium">
-                              {r.agent_name ?? agentName(r.agent_id)}
-                            </span>
-                            {bottleOnlyRow && (
-                              <span className="rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700 dark:bg-brand-950/60 dark:text-brand-300">
-                                ဗူးခွံသီးသန့် ပြန်ယူ
+            {/* Desktop: table. */}
+            <div className={`${cardCls} hidden overflow-x-auto lg:block`}>
+              <table className="w-full min-w-[940px] text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200/80 bg-sky-50/70 text-left text-slate-600 dark:border-sky-300/15 dark:bg-slate-900/60 dark:text-sky-200/75">
+                    <th className={`${thCls} pl-4`}>ကိုယ်စားလှယ်</th>
+                    <th className={thCls}>ရက်စွဲ / အချိန်</th>
+                    <th className={`${thCls} text-right`}>ပို့သည့် ဗူး</th>
+                    <th className={`${thCls} text-right`}>ပြန်အပ်သည့် ဗူး</th>
+                    <th className={`${thCls} text-right`}>ဈေးနှုန်း (၁ ဗူး)</th>
+                    <th className={`${thCls} text-right`}>
+                      {isAgent ? 'ပေးရန် စုစုပေါင်း' : 'ဒီခရီး ကျသင့်ငွေ'}
+                    </th>
+                    <th className={`${thCls} text-right`}>
+                      {isAgent ? 'ပေးချေပြီး (ကျပ်)' : 'လက်ခံရရှိငွေ (ကျပ်)'}
+                    </th>
+                    <th className={`${thCls} text-right`}>
+                      {isAgent ? 'ကျန်ပေးရန်' : 'ဒီခရီး ကျန်ကြွေး'}
+                    </th>
+                    <th className={`${thCls} pr-4`}>
+                      <span className="sr-only">လုပ်ဆောင်ချက်</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {displayRows.map((r) => {
+                    const panel = rowPanel(r)
+                    const bottleOnlyRow = isBottleOnlyEntry(r)
+                    const rec = directory ? receiverName(directory, r) : null
+                    const linked = linkedByEntry.get(r.id)
+                    const visitTotalCash = r.amount_collected + (linked?.total ?? 0)
+                    const time12h = formatTime12hYangon(r.created_at)
+                    const tripDue = Math.max(0, r.amount - r.amount_collected)
+                    return (
+                      <Fragment key={r.id}>
+                        <tr className="border-b border-slate-200/60 align-top last:border-0 dark:border-sky-300/10">
+                          <td className="px-3 py-3 pl-4">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-medium text-[#0c2338] dark:text-sky-50">
+                                {r.agent_name ?? agentName(r.agent_id)}
                               </span>
+                              {bottleOnlyRow && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-sky-100/90 px-2 py-0.5 text-xs font-semibold text-brand-700 dark:bg-sky-900/60 dark:text-sky-300">
+                                  <WaterBottle20LIcon className="h-3.5 w-3.5 shrink-0" strokeWidth={ICON_STROKE} />
+                                  <span>ဗူးခွံသီးသန့် ပြန်ယူ</span>
+                                </span>
+                              )}
+                            </div>
+                            {r.notes && (
+                              <div className="text-xs text-slate-500 dark:text-sky-200/65">{r.notes}</div>
                             )}
-                          </div>
-                          {r.notes && <div className="text-xs opacity-60">{r.notes}</div>}
-                        </td>
-                        <td className={`${tdCls} whitespace-nowrap`}>
-                          <div>{r.entry_date}</div>
-                          {time12h && (
-                            <div className="text-xs text-stone-500 dark:text-neutral-400">
-                              {time12h}
-                            </div>
-                          )}
-                        </td>
-                        <td className={`${tdCls} text-right`}>
-                          {bottleOnlyRow ? '—' : r.delivered_qty}
-                        </td>
-                        <td className={`${tdCls} text-right`}>
-                          {bottleOnlyRow ? `ပြန်အပ် ${r.returned_qty} ဗူး` : r.returned_qty}
-                        </td>
-                        <td className={`${tdCls} text-right`}>
-                          {bottleOnlyRow ? '—' : formatMMK(r.unit_price)}
-                        </td>
-                        <td className={`${tdCls} text-right font-semibold`}>
-                          {bottleOnlyRow ? '—' : formatMMK(r.amount)}
-                        </td>
-                        <td className={`${tdCls} text-right`}>
-                          <div className="font-medium">
-                            {bottleOnlyRow ? '—' : formatMMK(visitTotalCash)}
-                          </div>
-                          {!bottleOnlyRow && renderCashSplitSubline(r, linked)}
-                          {rec && (!isAgent || visitTotalCash > 0 || bottleOnlyRow) && (
-                            <div className="text-xs font-normal opacity-60">
-                              လက်ခံသူ: {rec}
-                            </div>
-                          )}
-                        </td>
-                        <td
-                          className={`${tdCls} text-right ${
-                            !bottleOnlyRow && tripDue > 0
-                              ? 'font-semibold text-red-600 dark:text-red-400'
-                              : ''
-                          }`}
-                        >
-                          {bottleOnlyRow ? '—' : formatMMK(tripDue)}
-                        </td>
-                        <td className="px-3 py-2 pr-4">{rowButtons(r)}</td>
-                      </tr>
-                      {panel && (
-                        <tr className="border-b border-stone-100 last:border-0 dark:border-neutral-800/70">
-                          <td colSpan={9} className="px-4 pb-3">
-                            {panel}
                           </td>
+                          <td className={`${tdCls} whitespace-nowrap`}>
+                            <div>{r.entry_date}</div>
+                            {time12h && (
+                              <div className="text-xs text-slate-500 dark:text-sky-200/70">
+                                {time12h}
+                              </div>
+                            )}
+                          </td>
+                          <td className={`${tdCls} text-right`}>
+                            {bottleOnlyRow ? '—' : r.delivered_qty}
+                          </td>
+                          <td className={`${tdCls} text-right`}>
+                            {bottleOnlyRow ? `ပြန်အပ် ${r.returned_qty} ဗူး` : r.returned_qty}
+                          </td>
+                          <td className={`${tdCls} text-right`}>
+                            {bottleOnlyRow ? '—' : formatMMK(r.unit_price)}
+                          </td>
+                          <td className={`${tdCls} text-right font-semibold`}>
+                            {bottleOnlyRow ? '—' : formatMMK(r.amount)}
+                          </td>
+                          <td className={`${tdCls} text-right`}>
+                            <div className="font-medium">
+                              {bottleOnlyRow ? '—' : formatMMK(visitTotalCash)}
+                            </div>
+                            {!bottleOnlyRow && renderCashSplitSubline(r, linked)}
+                            {rec && (!isAgent || visitTotalCash > 0 || bottleOnlyRow) && (
+                              <div className="text-xs font-normal text-slate-500 dark:text-sky-200/65">
+                                လက်ခံသူ: {rec}
+                              </div>
+                            )}
+                          </td>
+                          <td
+                            className={`${tdCls} text-right ${
+                              !bottleOnlyRow && tripDue > 0
+                                ? 'font-semibold text-red-600 dark:text-red-400'
+                                : ''
+                            }`}
+                          >
+                            {bottleOnlyRow ? '—' : formatMMK(tripDue)}
+                          </td>
+                          <td className="px-3 py-2 pr-4">{rowButtons(r)}</td>
                         </tr>
-                      )}
-                    </Fragment>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-
-          {visibleRows.length > RENDER_PAGE_SIZE && (
-            <div className="space-y-2">
-              <p className="text-center text-sm text-stone-500 dark:text-neutral-400">
-                {displayRows.length} / {visibleRows.length} မှတ်တမ်း
-              </p>
-              {displayRows.length < visibleRows.length && (
-                <SecondaryButton
-                  onClick={() => setRenderLimit((n) => n + RENDER_PAGE_SIZE)}
-                  className="w-full"
-                >
-                  နောက်ထပ် ၂၀၀ ကြည့်ရန်
-                </SecondaryButton>
-              )}
+                        {panel && (
+                          <tr className="border-b border-slate-200/60 last:border-0 dark:border-sky-300/10">
+                            <td colSpan={9} className="px-4 pb-3">
+                              {panel}
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    )
+                  })}
+                </tbody>
+              </table>
             </div>
-          )}
-        </>
-      )}
+
+            {visibleRows.length > RENDER_PAGE_SIZE && (
+              <div className="space-y-2">
+                <p className="text-center text-sm text-slate-600 dark:text-sky-200/75">
+                  {displayRows.length} / {visibleRows.length} မှတ်တမ်း
+                </p>
+                {displayRows.length < visibleRows.length && (
+                  <SecondaryButton
+                    onClick={() => setRenderLimit((n) => n + RENDER_PAGE_SIZE)}
+                    className="w-full"
+                  >
+                    နောက်ထပ် ၂၀၀ ကြည့်ရန်
+                  </SecondaryButton>
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </div>
     </div>
   )
 }

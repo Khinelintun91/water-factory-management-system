@@ -1880,4 +1880,8 @@ export const EN: Record<string, string> = {
   "နောက်နေ့": "Next day",
   "အမြန်လုပ်ဆောင်ရန်": "Quick actions",
   "စုစုပေါင်း ရရန်ကျန်ငွေ": "Total receivable",
+
+  // UI/UX Redesign Phase 2B — Entries & Payments Mobile Segmented Switch
+  "အသစ်သွင်း": "New entry",
+  "မြင်ကွင်း ရွေးရန်": "Select view",
 };

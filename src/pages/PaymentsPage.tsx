@@ -62,6 +62,20 @@ import {
   monthDateBounds,
   type AgentVisitSplit,
 } from '../lib/paymentsHelpers'
+import {
+  AlertTriangle,
+  Banknote,
+  CheckCircle2,
+  Clock,
+  Landmark,
+  Lock,
+  Pencil,
+  Plus,
+  Search,
+  Smartphone,
+  Trash2,
+} from 'lucide-react'
+import { ICON_STROKE } from '../components/icons'
 import { MoneyInput } from '../components/MoneyInput'
 import {
   Banner,
@@ -93,7 +107,7 @@ const AGENT_ENTRY_SELECT_COLS =
 function kindChip(r: PaymentRow) {
   if (r.kind !== 'old_debt') return null
   return (
-    <span className="ml-2 rounded-full bg-accent-100 px-2 py-0.5 align-middle text-xs font-semibold text-accent-800 dark:bg-amber-900 dark:text-amber-200">
+    <span className="ml-2 inline-flex items-center rounded-full border border-amber-300/80 bg-amber-100/80 px-2 py-0.5 align-middle text-xs font-semibold text-amber-800 dark:border-amber-700/60 dark:bg-amber-900/50 dark:text-amber-200">
       ကြွေးဟောင်း
     </span>
   )
@@ -102,8 +116,34 @@ function kindChip(r: PaymentRow) {
 function linkedBadge(r: PaymentRow) {
   if (!r.source_entry_id) return null
   return (
-    <span className="ml-2 rounded-full bg-stone-200/80 px-2 py-0.5 align-middle text-xs font-medium text-stone-700 dark:bg-neutral-700 dark:text-neutral-200">
+    <span className="ml-2 inline-flex items-center rounded-full border border-sky-200/80 bg-sky-50/80 px-2 py-0.5 align-middle text-xs font-medium text-slate-700 dark:border-sky-300/20 dark:bg-slate-800/70 dark:text-slate-200">
       ရေပို့မှတ်တမ်းမှ
+    </span>
+  )
+}
+
+function methodBadge(method: string) {
+  const label = PAYMENT_METHOD_LABELS[method] ?? method
+  if (method === 'cash') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200/90 bg-emerald-50/90 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-950/40 dark:text-emerald-300">
+        <Banknote className="h-3.5 w-3.5 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+        <span>{label}</span>
+      </span>
+    )
+  }
+  if (method === 'bank') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200/90 bg-indigo-50/90 px-2.5 py-0.5 text-xs font-semibold text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-950/40 dark:text-indigo-300">
+        <Landmark className="h-3.5 w-3.5 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+        <span>{label}</span>
+      </span>
+    )
+  }
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full border border-sky-200/90 bg-sky-50/90 px-2.5 py-0.5 text-xs font-semibold text-sky-700 dark:border-sky-500/30 dark:bg-sky-950/40 dark:text-sky-300">
+      <Smartphone className="h-3.5 w-3.5 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+      <span>{label}</span>
     </span>
   )
 }
@@ -137,6 +177,7 @@ export default function PaymentsPage() {
 
   // Payments list state + server-side filter (U8/U11/U16).
   const [rows, setRows] = useState<PaymentRow[]>([])
+  const [mobileTab, setMobileTab] = useState<'new' | 'list'>('new')
   const [monthFilter, setMonthFilter] = useState(() => todayYangon().slice(0, 7))
   const [todayOnly, setTodayOnly] = useState(false)
   const [shown, setShown] = useState(200)
@@ -794,14 +835,15 @@ export default function PaymentsPage() {
     if (r.source_entry_id) {
       if (isTodayYangon(r.created_at) && canEditRow(r)) {
         return (
-          <span className="text-xs text-stone-500 dark:text-neutral-400">
+          <span className="text-xs text-slate-600 dark:text-slate-400">
             ရေပို့မှတ်တမ်းနှင့် တွဲထားသည် — ပို့ဆောင်မှု မှတ်တမ်းမှ ပြင်/ဖျက်ပါ
           </span>
         )
       }
       return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-stone-100 px-2.5 py-1 text-xs text-stone-500 dark:bg-neutral-800 dark:text-neutral-400">
-          ပိတ်ထား · ရေပို့မှတ်တမ်းမှ
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-200/70 bg-sky-50/80 px-2.5 py-1 text-xs text-slate-600 dark:border-sky-300/15 dark:bg-slate-800/70 dark:text-slate-400">
+          <Lock className="h-3.5 w-3.5 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+          <span>ပိတ်ထား · ရေပို့မှတ်တမ်းမှ</span>
         </span>
       )
     }
@@ -820,8 +862,9 @@ export default function PaymentsPage() {
     })
     if (lockReason) {
       return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-stone-100 px-2.5 py-1 text-xs text-stone-500 dark:bg-neutral-800 dark:text-neutral-400">
-          ပိတ်ထား · {lockReason}
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-200/70 bg-sky-50/80 px-2.5 py-1 text-xs text-slate-600 dark:border-sky-300/15 dark:bg-slate-800/70 dark:text-slate-400">
+          <Lock className="h-3.5 w-3.5 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+          <span>ပိတ်ထား · {lockReason}</span>
         </span>
       )
     }
@@ -830,9 +873,10 @@ export default function PaymentsPage() {
         <button
           type="button"
           onClick={() => startEdit(r)}
-          className="inline-flex min-h-[44px] items-center rounded-lg bg-brand-50 px-3.5 font-medium text-brand-700 transition active:scale-[0.98] dark:bg-brand-950/50 dark:text-brand-300"
+          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-sky-200/80 bg-sky-50/80 px-3.5 font-medium text-sky-700 transition hover:bg-sky-100/80 active:scale-[0.98] dark:border-sky-400/20 dark:bg-sky-950/40 dark:text-sky-300 dark:hover:bg-sky-900/50"
         >
-          ပြင်ရန်
+          <Pencil className="h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+          <span>ပြင်ရန်</span>
         </button>
         <button
           type="button"
@@ -843,9 +887,10 @@ export default function PaymentsPage() {
             setDeleteReason('')
             setRowMsg(null)
           }}
-          className="inline-flex min-h-[44px] items-center rounded-lg bg-red-50 px-3.5 font-medium text-red-600 transition active:scale-[0.98] dark:bg-red-950/40 dark:text-red-400"
+          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-red-200/80 bg-red-50/80 px-3.5 font-medium text-red-600 transition hover:bg-red-100/80 active:scale-[0.98] dark:border-red-500/25 dark:bg-red-950/40 dark:text-red-400 dark:hover:bg-red-900/50"
         >
-          ဖျက်ရန်
+          <Trash2 className="h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+          <span>ဖျက်ရန်</span>
         </button>
       </div>
     )
@@ -865,10 +910,11 @@ export default function PaymentsPage() {
 
     if (confirmId === r.id) {
       return (
-        <div className="space-y-2 rounded-xl border border-red-200 bg-red-50/60 p-3 dark:border-red-900 dark:bg-red-950/20">
+        <div className="space-y-2 rounded-2xl border border-red-200/90 bg-red-50/75 p-3.5 backdrop-blur-md dark:border-red-500/30 dark:bg-red-950/30">
           {sibling && (
-            <p className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-medium text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-              ⚠️ {formatSiblingWarning(sibling)}
+            <p className="flex items-start gap-2 rounded-xl border border-amber-300/80 bg-amber-50/90 px-2.5 py-2 text-xs font-medium text-amber-900 dark:border-amber-500/35 dark:bg-amber-950/45 dark:text-amber-200">
+              <AlertTriangle className="mt-1 h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+              <span>{formatSiblingWarning(sibling)}</span>
             </p>
           )}
           <input
@@ -878,7 +924,7 @@ export default function PaymentsPage() {
             className={inputCls}
           />
           {rowMsg && (
-            <p className="text-sm text-red-600" role="alert">
+            <p className="text-sm text-red-600 dark:text-red-400" role="alert">
               {rowMsg}
             </p>
           )}
@@ -958,19 +1004,20 @@ export default function PaymentsPage() {
         },
       ])
       return (
-        <div className="space-y-2.5 rounded-xl border border-stone-200 bg-stone-50/70 p-3.5 dark:border-neutral-800 dark:bg-neutral-800/40">
+        <div className="glass-surface space-y-2.5 rounded-2xl border p-3.5">
           <div className="flex flex-wrap items-baseline justify-between gap-1">
             <div className="font-semibold">
               မှတ်တမ်း ပြင်ရန်
               {kindChip(r)}
             </div>
-            <div className="text-xs text-stone-500 dark:text-neutral-400">
+            <div className="text-xs text-slate-600 dark:text-slate-400">
               ကိုယ်စားလှယ်: {displayAgent(r)} (ပြောင်း၍ မရပါ)
             </div>
           </div>
           {sibling && (
-            <p className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-medium text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-              ⚠️ {formatSiblingWarning(sibling)}
+            <p className="flex items-start gap-2 rounded-xl border border-amber-300/80 bg-amber-50/90 px-2.5 py-2 text-xs font-medium text-amber-900 dark:border-amber-500/35 dark:bg-amber-950/45 dark:text-amber-200">
+              <AlertTriangle className="mt-1 h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+              <span>{formatSiblingWarning(sibling)}</span>
             </p>
           )}
           <Field label="လက်ခံသူ">
@@ -1016,7 +1063,7 @@ export default function PaymentsPage() {
           </Field>
           {/* U6 (P10): Resulting-balance preview on edit */}
           {editBalanceLoading ? (
-            <p className="text-xs text-stone-500 dark:text-neutral-400">
+            <p className="text-xs text-slate-600 dark:text-slate-400">
               လက်ကျန် စစ်ဆေးနေပါတယ်…
             </p>
           ) : editResultingBal !== null && eAmountNum > 0 ? (
@@ -1033,8 +1080,9 @@ export default function PaymentsPage() {
             </p>
           ) : null}
           {abnormalEdit.abnormal && abnormalEdit.message && (
-            <p className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-medium text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-              ⚠️ {abnormalEdit.message}
+            <p className="flex items-start gap-2 rounded-xl border border-amber-300/80 bg-amber-50/90 px-2.5 py-2 text-xs font-medium text-amber-900 dark:border-amber-500/35 dark:bg-amber-950/45 dark:text-amber-200">
+              <AlertTriangle className="mt-1 h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+              <span>{abnormalEdit.message}</span>
             </p>
           )}
           <input
@@ -1057,9 +1105,9 @@ export default function PaymentsPage() {
               className={inputCls}
             />
           </Field>
-          <div className="rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs dark:border-neutral-700 dark:bg-neutral-900">
+          <div className="rounded-xl border border-sky-200/70 bg-white/80 px-3 py-2 text-xs dark:border-sky-300/15 dark:bg-slate-900/70">
             {editDiff.length === 0 ? (
-              <span className="text-stone-500 dark:text-neutral-400">ပြောင်းလဲမှု မရှိပါ</span>
+              <span className="text-slate-600 dark:text-slate-400">ပြောင်းလဲမှု မရှိပါ</span>
             ) : (
               <ul className="space-y-1.5 tabular-nums">
                 {editDiff.map((d) => (
@@ -1071,13 +1119,16 @@ export default function PaymentsPage() {
             )}
           </div>
           {rowMsg && (
-            <p className="text-sm text-red-600" role="alert">
+            <p className="text-sm text-red-600 dark:text-red-400" role="alert">
               {rowMsg}
             </p>
           )}
           {editConfirming ? (
-            <div className="space-y-2 rounded-xl border-2 border-accent-400 bg-accent-50 p-3 text-xs dark:border-accent-700 dark:bg-amber-950/30">
-              <div className="font-bold">ပုံမှန်မဟုတ်သော ပမာဏ ဖြစ်နေပါသည် — သေချာပါသလား?</div>
+            <div className="glass-amber space-y-2 rounded-2xl border-2 border-amber-400/80 p-3.5 text-xs dark:border-amber-500/50">
+              <div className="flex items-start gap-2 font-bold">
+                <AlertTriangle className="mt-1 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300" strokeWidth={ICON_STROKE} aria-hidden="true" />
+                <span>ပုံမှန်မဟုတ်သော ပမာဏ ဖြစ်နေပါသည် — သေချာပါသလား?</span>
+              </div>
               {abnormalEdit.message && <p>{abnormalEdit.message}</p>}
               <div className="flex flex-wrap gap-2">
                 <PrimaryButton
@@ -1165,20 +1216,24 @@ export default function PaymentsPage() {
             </SecondaryButton>
           }
         >
-          အော့ဖ်လိုင်း ငွေကောက်ခံမှု {pendingQueueCount} ခု တင်ရန် ကျန်နေပါတယ်
+          <span className="inline-flex items-start gap-2">
+            <Clock className="mt-1 h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+            <span>အော့ဖ်လိုင်း ငွေကောက်ခံမှု {pendingQueueCount} ခု တင်ရန် ကျန်နေပါတယ်</span>
+          </span>
         </Banner>
       )}
 
       {canWrite && blockedQueueItems.length > 0 && (
-        <div className="space-y-2 rounded-2xl border border-red-200 bg-red-50/70 p-3.5 text-sm dark:border-red-900 dark:bg-red-950/25">
-          <div className="font-semibold text-red-700 dark:text-red-300">
-            တင်မရသေးသော ငွေကောက်ခံမှုများ ({blockedQueueItems.length})
+        <div className="space-y-2 rounded-2xl border border-red-200/90 bg-red-50/75 p-3.5 text-sm backdrop-blur-md dark:border-red-500/30 dark:bg-red-950/30">
+          <div className="flex items-center gap-2 font-semibold text-red-700 dark:text-red-300">
+            <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+            <span>တင်မရသေးသော ငွေကောက်ခံမှုများ ({blockedQueueItems.length})</span>
           </div>
           <ul className="space-y-2">
             {blockedQueueItems.map((q) => (
               <li
                 key={q.id}
-                className="rounded-xl border border-red-200/80 bg-white p-3 dark:border-red-900/60 dark:bg-neutral-900"
+                className="glass-surface rounded-xl border border-red-200/80 p-3 dark:border-red-500/30"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-semibold">
@@ -1188,7 +1243,7 @@ export default function PaymentsPage() {
                     {formatMMK(q.payload.amount)}
                   </span>
                 </div>
-                <div className="mt-1 text-xs text-stone-500 dark:text-neutral-400">
+                <div className="mt-1 text-xs text-slate-600 dark:text-slate-400">
                   {q.payload.payment_date} ·{' '}
                   {PAYMENT_METHOD_LABELS[q.payload.method] ?? q.payload.method}
                 </div>
@@ -1252,13 +1307,59 @@ export default function PaymentsPage() {
             </SecondaryButton>
           }
         >
-          {saveNotice}
+          <span className="inline-flex items-start gap-2">
+            <CheckCircle2 className="mt-1 h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+            <span>{saveNotice}</span>
+          </span>
         </Banner>
       )}
 
       {canWrite && (
-        <form onSubmit={onAdd} className={`${cardCls} space-y-3 p-4 lg:p-5`}>
-          <div className="text-base font-semibold">ကောက်ခံမှုအသစ်</div>
+        <div
+          role="tablist"
+          aria-label="မြင်ကွင်း ရွေးရန်"
+          className="glass-surface grid grid-cols-2 gap-1 rounded-2xl border p-1 md:hidden"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobileTab === 'new'}
+            onClick={() => setMobileTab('new')}
+            className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-3 text-sm font-semibold transition active:scale-[0.98] ${
+              mobileTab === 'new'
+                ? 'brand-gradient text-white shadow-sm'
+                : 'text-slate-700 hover:bg-sky-50/70 dark:text-slate-200 dark:hover:bg-slate-800/60'
+            }`}
+          >
+            <Plus className="h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+            <span>အသစ်သွင်း</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobileTab === 'list'}
+            onClick={() => setMobileTab('list')}
+            className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-3 text-sm font-semibold transition active:scale-[0.98] ${
+              mobileTab === 'list'
+                ? 'brand-gradient text-white shadow-sm'
+                : 'text-slate-700 hover:bg-sky-50/70 dark:text-slate-200 dark:hover:bg-slate-800/60'
+            }`}
+          >
+            <Clock className="h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+            <span className="tabular-nums">မှတ်တမ်း ({rows.length.toLocaleString('en-US')})</span>
+          </button>
+        </div>
+      )}
+
+      {canWrite && (
+        <form
+          onSubmit={onAdd}
+          className={`${cardCls} space-y-3 p-4 lg:p-5 ${mobileTab === 'new' ? '' : 'hidden md:block'}`}
+        >
+          <div className="flex items-center gap-2 text-base font-semibold">
+            <Banknote className="h-5 w-5 shrink-0 text-sky-600 dark:text-sky-400" strokeWidth={ICON_STROKE} aria-hidden="true" />
+            <span>ကောက်ခံမှုအသစ်</span>
+          </div>
           {isOwner && (
             <Field label="ရက်စွဲ">
               <input
@@ -1274,17 +1375,31 @@ export default function PaymentsPage() {
               />
             </Field>
           )}
-          {backdateBanner && <Banner tone="amber">⚠️ {backdateBanner}</Banner>}
+          {backdateBanner && (
+            <Banner tone="amber">
+              <span className="inline-flex items-start gap-2">
+                <AlertTriangle className="mt-1 h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+                <span>{backdateBanner}</span>
+              </span>
+            </Banner>
+          )}
 
           {/* U10 (P15): Agent filter + sorted code · name dropdown incl. paused (နားထား) */}
           <Field label="ကိုယ်စားလှယ်">
-            <input
-              type="search"
-              value={agentQuery}
-              onChange={(e) => setAgentQuery(e.target.value)}
-              placeholder="ကုဒ် သို့မဟုတ် အမည် ရှာရန်…"
-              className={`${inputCls} mb-2`}
-            />
+            <div className="relative mb-2">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400 dark:text-slate-500"
+                strokeWidth={ICON_STROKE}
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={agentQuery}
+                onChange={(e) => setAgentQuery(e.target.value)}
+                placeholder="ကုဒ် သို့မဟုတ် အမည် ရှာရန်…"
+                className={`${inputCls} pl-10`}
+              />
+            </div>
             <select
               value={agentId}
               onChange={(e) => {
@@ -1303,7 +1418,7 @@ export default function PaymentsPage() {
               ))}
             </select>
             {agentId && balanceState === 'loading' && (
-              <span className="mt-1 block text-xs text-stone-500 dark:text-neutral-400">
+              <span className="mt-1 block text-xs text-slate-600 dark:text-slate-400">
                 လက်ကျန် စစ်ဆေးနေပါတယ်…
               </span>
             )}
@@ -1334,7 +1449,10 @@ export default function PaymentsPage() {
           {/* U7 (P11): Soft delivery-cash guard when agent already has delivery today */}
           {hasDeliveryToday && (
             <Banner tone="amber">
-              ⚠️ ဒီနေ့ ရေပို့ မှတ်တမ်း ရှိပါတယ် — ရေဖိုး ငွေကို ပို့ဆောင်မှုများ မှာပဲ ထည့်ပါ
+              <span className="inline-flex items-start gap-2">
+                <AlertTriangle className="mt-1 h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+                <span>ဒီနေ့ ရေပို့ မှတ်တမ်း ရှိပါတယ် — ရေဖိုး ငွေကို ပို့ဆောင်မှုများ မှာပဲ ထည့်ပါ</span>
+              </span>
             </Banner>
           )}
 
@@ -1423,23 +1541,25 @@ export default function PaymentsPage() {
           />
 
           {msg && (
-            <p className="text-sm text-red-600" role="alert">
+            <p className="text-sm text-red-600 dark:text-red-400" role="alert">
               {msg}
             </p>
           )}
 
           {!confirming && (
-            <div className="max-md:sticky max-md:bottom-[calc(5.75rem_+_env(safe-area-inset-bottom))] max-md:z-10 max-md:-mx-4 max-md:border-t max-md:border-stone-200/90 max-md:bg-white/95 max-md:px-4 max-md:py-2.5 max-md:backdrop-blur dark:max-md:border-neutral-800 dark:max-md:bg-neutral-900/95">
-              <PrimaryButton type="submit" disabled={busy || amountNum <= 0} className="w-full">
-                သိမ်းရန်
-              </PrimaryButton>
+            <div className="max-md:sticky max-md:bottom-[calc(5.25rem_+_env(safe-area-inset-bottom))] max-md:z-10">
+              <div className="glass-surface-strong rounded-2xl border p-2 shadow-pop md:contents">
+                <PrimaryButton type="submit" disabled={busy || amountNum <= 0} className="w-full">
+                  သိမ်းရန်
+                </PrimaryButton>
+              </div>
             </div>
           )}
 
           {confirming && agentId && amountNum > 0 && (
             <div
               ref={confirmPanelRef}
-              className="space-y-2 rounded-2xl border-2 border-accent-400 bg-accent-50 p-4 text-sm dark:border-accent-700 dark:bg-amber-950/30"
+              className="glass-amber space-y-2 rounded-2xl border-2 border-amber-400/80 p-4 text-sm dark:border-amber-500/50"
             >
               <div className="text-base font-bold">သိမ်းမည့် အချက်အလက် စစ်ဆေးပါ</div>
               {/* U9 (P8): Print amount ONCE (formatMMK only) + effective date */}
@@ -1452,28 +1572,30 @@ export default function PaymentsPage() {
               </p>
               <p className="text-xs opacity-80 tabular-nums">ရက်စွဲ: {effectivePayDate}</p>
               {receiverDiffersFromMe && (
-                <p className="rounded-lg border border-amber-400 bg-amber-100/80 px-2.5 py-1.5 text-xs font-semibold text-amber-900 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200">
+                <p className="rounded-xl border border-amber-400/80 bg-amber-100/80 px-2.5 py-2 text-xs font-semibold text-amber-900 dark:border-amber-600/60 dark:bg-amber-950/60 dark:text-amber-200">
                   လက်ခံသူ: {chosenReceiverName} (သင် မဟုတ်ပါ)
                 </p>
               )}
               {dupChecking && (
-                <p className="text-xs text-stone-500 dark:text-neutral-400">
+                <p className="text-xs text-slate-600 dark:text-slate-400">
                   ထပ်နေခြင်း ရှိမရှိ စစ်ဆေးနေပါတယ်…
                 </p>
               )}
               {dupWarning && (
-                <p className="rounded-lg border border-amber-400 bg-amber-100/80 px-2.5 py-1.5 text-xs font-semibold text-amber-900 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200">
-                  ⚠️ {dupWarning}
+                <p className="flex items-start gap-2 rounded-xl border border-amber-400/80 bg-amber-100/80 px-2.5 py-2 text-xs font-semibold text-amber-900 dark:border-amber-600/60 dark:bg-amber-950/60 dark:text-amber-200">
+                  <AlertTriangle className="mt-1 h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  <span>{dupWarning}</span>
                 </p>
               )}
               {abnormalCreate.abnormal && abnormalCreate.message && (
-                <p className="rounded-lg border border-red-300 bg-red-50 px-2.5 py-1.5 text-xs font-semibold text-red-700 dark:border-red-800 dark:bg-red-950/50 dark:text-red-300">
-                  ⚠️ {abnormalCreate.message}
+                <p className="flex items-start gap-2 rounded-xl border border-red-300/90 bg-red-50/90 px-2.5 py-2 text-xs font-semibold text-red-700 dark:border-red-500/40 dark:bg-red-950/50 dark:text-red-300">
+                  <AlertTriangle className="mt-1 h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+                  <span>{abnormalCreate.message}</span>
                 </p>
               )}
               {/* U3 (P4): Fail-closed when agentBalance === null */}
               {agentBalance === null ? (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-300/90 bg-red-50/90 px-3 py-2 text-xs text-red-700 dark:border-red-500/40 dark:bg-red-950/40 dark:text-red-300">
                   <span>
                     {balanceState === 'loading'
                       ? 'လက်ကျန် စစ်ဆေးနေပါတယ်… ခဏစောင့်ပါ'
@@ -1520,193 +1642,205 @@ export default function PaymentsPage() {
         </form>
       )}
 
-      {/* U14 / U16: Today toggle + Month filter (no next-month slot) */}
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onClick={() => {
-            setTodayOnly((v) => !v)
-            setShown(200)
-          }}
-          aria-pressed={todayOnly}
-          className={`inline-flex min-h-[44px] items-center rounded-xl border px-3.5 text-sm font-medium transition ${
-            todayOnly
-              ? 'border-brand-600 bg-brand-600 text-white'
-              : 'border-stone-200 bg-white text-stone-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200'
-          }`}
-        >
-          ယနေ့
-        </button>
-        <select
-          value={monthFilter}
-          onChange={(e) => {
-            setTodayOnly(false)
-            setMonthFilter(e.target.value)
-            setShown(200)
-          }}
-          className={`${inputCls} w-auto`}
-          aria-label="လ ရွေးရန်"
-        >
-          {monthOpts.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </select>
-        <span className="text-sm text-stone-500 dark:text-neutral-400">{rows.length} ခု</span>
-      </div>
-
-      {/* U16 (P22): Totals strip for the current filter */}
-      {!loading && !loadError && rows.length > 0 && (
-        <div className="rounded-xl bg-brand-50 px-3.5 py-2.5 text-sm font-medium tabular-nums dark:bg-brand-950/40">
-          စုစုပေါင်း {listTotals.count} ခု · {formatMMK(listTotals.total)}
-          <span className="ml-2 text-xs font-normal text-stone-600 dark:text-neutral-300">
-            (ငွေသား {formatMMK(listTotals.cash)} · ဒစ်ဂျစ်တယ် {formatMMK(listTotals.digital)})
-          </span>
+      <div className={`space-y-4 ${canWrite && mobileTab === 'new' ? 'hidden md:block' : ''}`}>
+        {/* U14 / U16: Today toggle + Month filter (no next-month slot) */}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setTodayOnly((v) => !v)
+              setShown(200)
+            }}
+            aria-pressed={todayOnly}
+            className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3.5 text-sm font-medium transition active:scale-[0.98] ${
+              todayOnly
+                ? 'brand-gradient border-transparent text-white shadow-sm'
+                : 'glass-surface text-slate-700 hover:bg-sky-50/70 dark:text-slate-200 dark:hover:bg-slate-800/60'
+            }`}
+          >
+            <Clock className="h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+            <span>ယနေ့</span>
+          </button>
+          <select
+            value={monthFilter}
+            onChange={(e) => {
+              setTodayOnly(false)
+              setMonthFilter(e.target.value)
+              setShown(200)
+            }}
+            className={`${inputCls} w-auto`}
+            aria-label="လ ရွေးရန်"
+          >
+            {monthOpts.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+          <span className="text-sm text-slate-600 dark:text-slate-400">{rows.length} ခု</span>
         </div>
-      )}
 
-      {canWrite && (
-        <p className="text-xs text-stone-500 dark:text-neutral-400">
-          ပြင်/ဖျက် လုပ်ခွင့်က ထည့်သွင်းသည့် နေ့ တစ်နေ့တည်းသာ ရပါမယ် (ပိုင်ရှင် အပါအဝင် အားလုံး)။
-        </p>
-      )}
-
-      {loadError ? (
-        <Banner
-          tone="red"
-          action={
-            <SecondaryButton size="sm" onClick={loadPayments}>
-              ပြန်စမ်းပါ
-            </SecondaryButton>
-          }
-        >
-          <span role="alert">{loadError}</span>
-        </Banner>
-      ) : loading ? (
-        <LoadingState />
-      ) : rows.length === 0 ? (
-        <EmptyState
-          text={
-            todayOnly
-              ? 'ယနေ့ မှတ်တမ်း မရှိသေးပါ'
-              : monthFilter === 'all'
-                ? 'မှတ်တမ်း မရှိသေးပါ'
-                : 'ရွေးထားသော လတွင် မှတ်တမ်း မရှိပါ'
-          }
-        />
-      ) : (
-        <>
-          {/* Phone / tablet: one card per record. */}
-          <ul className="space-y-3 lg:hidden">
-            {visibleRows.map((r) => {
-              const timeStr = formatTime12hYangon(r.created_at)
-              return (
-                <li key={r.id} className={`${cardCls} p-3.5`}>
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="font-semibold">
-                      {displayAgent(r)}
-                      {kindChip(r)}
-                      {!isAgent && linkedBadge(r)}
-                    </div>
-                    <div className="font-bold tabular-nums">{formatMMK(r.amount)}</div>
-                  </div>
-                  {isAgent && r.visitSplit && (
-                    <div className="mt-1 text-xs font-medium text-brand-700 tabular-nums dark:text-brand-300">
-                      {formatAgentVisitSplit(r.visitSplit)}
-                    </div>
-                  )}
-                  <div className="mt-1 text-sm text-stone-500 dark:text-neutral-400">
-                    {r.payment_date}
-                    {timeStr ? ` · ${timeStr}` : ''} ·{' '}
-                    {PAYMENT_METHOD_LABELS[r.method] ?? r.method}
-                    {directory && receiverName(directory, r)
-                      ? ` · လက်ခံသူ: ${receiverName(directory, r)}`
-                      : ''}
-                    {r.notes ? ` · ${r.notes}` : ''}
-                  </div>
-                  <div className="mt-2.5 empty:hidden">{rowButtons(r)}</div>
-                  <div className="mt-2.5 empty:hidden">{rowPanel(r)}</div>
-                </li>
-              )
-            })}
-          </ul>
-
-          {/* Desktop: table. */}
-          <div className={`${cardCls} hidden overflow-x-auto lg:block`}>
-            <table className="w-full min-w-[760px] text-sm">
-              <thead>
-                <tr className="border-b border-stone-200 bg-stone-50/80 text-left text-stone-500 dark:border-neutral-800 dark:bg-neutral-800/50 dark:text-neutral-400">
-                  <th className={`${thCls} pl-4`}>ကိုယ်စားလှယ်</th>
-                  <th className={thCls}>ရက်စွဲ</th>
-                  <th className={thCls}>နည်းလမ်း</th>
-                  <th className={`${thCls} text-right`}>ပမာဏ (ကျပ်)</th>
-                  <th className={`${thCls} pr-4`}>
-                    <span className="sr-only">လုပ်ဆောင်ချက်</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {visibleRows.map((r) => {
-                  const panel = rowPanel(r)
-                  const timeStr = formatTime12hYangon(r.created_at)
-                  return (
-                    <Fragment key={r.id}>
-                      <tr className="border-b border-stone-100 align-top last:border-0 dark:border-neutral-800/70">
-                        <td className="px-3 py-3 pl-4">
-                          <div className="font-medium">
-                            {displayAgent(r)}
-                            {kindChip(r)}
-                            {!isAgent && linkedBadge(r)}
-                          </div>
-                          {isAgent && r.visitSplit && (
-                            <div className="text-xs font-medium text-brand-700 tabular-nums dark:text-brand-300">
-                              {formatAgentVisitSplit(r.visitSplit)}
-                            </div>
-                          )}
-                          {directory && receiverName(directory, r) && (
-                            <div className="text-xs opacity-60">
-                              လက်ခံသူ: {receiverName(directory, r)}
-                            </div>
-                          )}
-                          {r.notes && <div className="text-xs opacity-60">{r.notes}</div>}
-                        </td>
-                        <td className={`${tdCls} whitespace-nowrap`}>
-                          <div>{r.payment_date}</div>
-                          {timeStr && (
-                            <div className="text-xs opacity-60">{timeStr}</div>
-                          )}
-                        </td>
-                        <td className="px-3 py-3">
-                          {PAYMENT_METHOD_LABELS[r.method] ?? r.method}
-                        </td>
-                        <td className={`${tdCls} text-right font-semibold`}>
-                          {formatMMK(r.amount)}
-                        </td>
-                        <td className="px-3 py-2 pr-4">{rowButtons(r)}</td>
-                      </tr>
-                      {panel && (
-                        <tr className="border-b border-stone-100 last:border-0 dark:border-neutral-800/70">
-                          <td colSpan={5} className="px-4 pb-3">
-                            {panel}
-                          </td>
-                        </tr>
-                      )}
-                    </Fragment>
-                  )
-                })}
-              </tbody>
-            </table>
+        {/* U16 (P22): Totals strip for the current filter */}
+        {!loading && !loadError && rows.length > 0 && (
+          <div className="glass-brand flex flex-wrap items-center gap-x-2 gap-y-1 rounded-2xl border px-4 py-3 text-sm font-medium tabular-nums">
+            <Banknote className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" strokeWidth={ICON_STROKE} aria-hidden="true" />
+            <span>
+              စုစုပေါင်း {listTotals.count} ခု · {formatMMK(listTotals.total)}
+            </span>
+            <span className="text-xs font-normal text-slate-700 dark:text-slate-300">
+              (ငွေသား {formatMMK(listTotals.cash)} · ဒစ်ဂျစ်တယ် {formatMMK(listTotals.digital)})
+            </span>
           </div>
-          {rows.length > shown && (
-            <div className="pt-1 text-center">
-              <SecondaryButton size="sm" onClick={() => setShown((n) => n + 200)}>
-                ထပ်ပြမည် ({shown}/{rows.length})
+        )}
+
+        {canWrite && (
+          <p className="text-xs text-slate-600 dark:text-slate-400">
+            ပြင်/ဖျက် လုပ်ခွင့်က ထည့်သွင်းသည့် နေ့ တစ်နေ့တည်းသာ ရပါမယ် (ပိုင်ရှင် အပါအဝင် အားလုံး)။
+          </p>
+        )}
+
+        {loadError ? (
+          <Banner
+            tone="red"
+            action={
+              <SecondaryButton size="sm" onClick={loadPayments}>
+                ပြန်စမ်းပါ
               </SecondaryButton>
+            }
+          >
+            <span role="alert">{loadError}</span>
+          </Banner>
+        ) : loading ? (
+          <LoadingState />
+        ) : rows.length === 0 ? (
+          <EmptyState
+            text={
+              todayOnly
+                ? 'ယနေ့ မှတ်တမ်း မရှိသေးပါ'
+                : monthFilter === 'all'
+                  ? 'မှတ်တမ်း မရှိသေးပါ'
+                  : 'ရွေးထားသော လတွင် မှတ်တမ်း မရှိပါ'
+            }
+          />
+        ) : (
+          <>
+            {/* Phone / tablet: one card per record. */}
+            <ul className="space-y-3 lg:hidden">
+              {visibleRows.map((r) => {
+                const timeStr = formatTime12hYangon(r.created_at)
+                return (
+                  <li key={r.id} className={`${cardCls} p-3.5`}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="font-semibold">
+                        {displayAgent(r)}
+                        {kindChip(r)}
+                        {!isAgent && linkedBadge(r)}
+                      </div>
+                      <div className="shrink-0 font-bold tabular-nums">{formatMMK(r.amount)}</div>
+                    </div>
+                    {isAgent && r.visitSplit && (
+                      <div className="mt-1 text-xs font-medium text-brand-700 tabular-nums dark:text-brand-300">
+                        {formatAgentVisitSplit(r.visitSplit)}
+                      </div>
+                    )}
+                    <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-slate-600 dark:text-slate-400">
+                      {methodBadge(r.method)}
+                      <span className="tabular-nums">
+                        {r.payment_date}
+                        {timeStr ? ` · ${timeStr}` : ''}
+                        {directory && receiverName(directory, r)
+                          ? ` · လက်ခံသူ: ${receiverName(directory, r)}`
+                          : ''}
+                        {r.notes ? ` · ${r.notes}` : ''}
+                      </span>
+                    </div>
+                    <div className="mt-2.5 empty:hidden">{rowButtons(r)}</div>
+                    <div className="mt-2.5 empty:hidden">{rowPanel(r)}</div>
+                  </li>
+                )
+              })}
+            </ul>
+
+            {/* Desktop: table. */}
+            <div className={`${cardCls} hidden overflow-x-auto lg:block`}>
+              <table className="w-full min-w-[760px] text-sm">
+                <thead>
+                  <tr className="border-b border-sky-200/70 bg-sky-50/70 text-left text-slate-600 dark:border-sky-300/15 dark:bg-slate-800/55 dark:text-slate-300">
+                    <th className={`${thCls} pl-4`}>ကိုယ်စားလှယ်</th>
+                    <th className={thCls}>ရက်စွဲ</th>
+                    <th className={thCls}>နည်းလမ်း</th>
+                    <th className={`${thCls} text-right`}>ပမာဏ (ကျပ်)</th>
+                    <th className={`${thCls} pr-4`}>
+                      <span className="sr-only">လုပ်ဆောင်ချက်</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleRows.map((r) => {
+                    const panel = rowPanel(r)
+                    const timeStr = formatTime12hYangon(r.created_at)
+                    return (
+                      <Fragment key={r.id}>
+                        <tr className="border-b border-sky-100/80 align-top last:border-0 dark:border-sky-300/10">
+                          <td className="px-3 py-3 pl-4">
+                            <div className="font-medium">
+                              {displayAgent(r)}
+                              {kindChip(r)}
+                              {!isAgent && linkedBadge(r)}
+                            </div>
+                            {isAgent && r.visitSplit && (
+                              <div className="mt-1 text-xs font-medium text-brand-700 tabular-nums dark:text-brand-300">
+                                {formatAgentVisitSplit(r.visitSplit)}
+                              </div>
+                            )}
+                            {directory && receiverName(directory, r) && (
+                              <div className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+                                လက်ခံသူ: {receiverName(directory, r)}
+                              </div>
+                            )}
+                            {r.notes && (
+                              <div className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+                                {r.notes}
+                              </div>
+                            )}
+                          </td>
+                          <td className={`${tdCls} whitespace-nowrap`}>
+                            <div>{r.payment_date}</div>
+                            {timeStr && (
+                              <div className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+                                {timeStr}
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-3 py-3">{methodBadge(r.method)}</td>
+                          <td className={`${tdCls} text-right font-semibold`}>
+                            {formatMMK(r.amount)}
+                          </td>
+                          <td className="px-3 py-2 pr-4">{rowButtons(r)}</td>
+                        </tr>
+                        {panel && (
+                          <tr className="border-b border-sky-100/80 last:border-0 dark:border-sky-300/10">
+                            <td colSpan={5} className="px-4 pb-3">
+                              {panel}
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    )
+                  })}
+                </tbody>
+              </table>
             </div>
-          )}
-        </>
-      )}
+            {rows.length > shown && (
+              <div className="pt-1 text-center">
+                <SecondaryButton size="sm" onClick={() => setShown((n) => n + 200)}>
+                  ထပ်ပြမည် ({shown}/{rows.length})
+                </SecondaryButton>
+              </div>
+            )}
+          </>
+        )}
+      </div>
     </div>
   )
 }
