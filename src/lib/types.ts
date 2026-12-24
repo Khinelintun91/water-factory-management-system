@@ -249,6 +249,8 @@ export interface Advance {
   /** 0 = one-shot deduction; > 0 = fixed amount deducted per month. */
   installment: number
   note: string | null
+  client_request_id?: string | null
+  change_reason?: string | null
   created_by: string | null
   created_at: string
   updated_at: string
@@ -261,6 +263,8 @@ export interface Bonus {
   month: string
   amount: number
   note: string | null
+  client_request_id?: string | null
+  change_reason?: string | null
   created_by: string | null
   created_at: string
   updated_at: string

@@ -14,6 +14,7 @@ import {
   Bell,
   CheckCircle2,
   FilePenLine,
+  HandCoins,
   Inbox,
   LockOpen,
   Newspaper,
@@ -88,6 +89,18 @@ export const NOTIFICATION_KIND_STYLE: Record<string, KindStyle> = {
   },
   expense_delete: {
     Icon: Trash2,
+    chip: 'bg-red-100/90 text-red-700 dark:bg-red-900/55 dark:text-red-300',
+  },
+  payroll: {
+    Icon: HandCoins,
+    chip: 'bg-emerald-100/90 text-emerald-700 dark:bg-emerald-900/55 dark:text-emerald-300',
+  },
+  payroll_edit: {
+    Icon: HandCoins,
+    chip: 'bg-amber-100/90 text-amber-700 dark:bg-amber-900/55 dark:text-amber-300',
+  },
+  payroll_delete: {
+    Icon: HandCoins,
     chip: 'bg-red-100/90 text-red-700 dark:bg-red-900/55 dark:text-red-300',
   },
   dispute: {

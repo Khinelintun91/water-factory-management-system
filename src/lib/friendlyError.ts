@@ -57,6 +57,9 @@ const BURMESE_BODY_CODES = [
   'pre_opening_delete_blocked',
   'invalid_fleet_kind',
   'invalid_qty',
+  'payroll_already_paid',
+  'advance_has_repayments',
+  'invalid_installment',
 ] as const
 
 function rawMessage(err: unknown): string {
@@ -273,6 +276,9 @@ export function friendlyError(err: unknown): string {
   if (msg.includes('client_request_id_immutable') || msg.includes('pair_id_immutable'))
     return 'မှတ်တမ်း တွဲဆက် ID ကို ပြောင်းလဲ၍ မရပါ'
 
+  if (msg.includes('advances_installment_lte_amount'))
+    return 'လစဉ် ဖြတ်မည့် ပမာဏသည် ကြိုတင်ငွေ ပမာဏထက် မကျော်ရပါ'
+
   if (
     msg.includes('agent_not_found') ||
     msg.includes('user_not_found') ||
@@ -280,7 +286,9 @@ export function friendlyError(err: unknown): string {
     msg.includes('payment_not_found') ||
     msg.includes('expense_not_found') ||
     msg.includes('count_not_found') ||
-    msg.includes('fleet_event_not_found')
+    msg.includes('fleet_event_not_found') ||
+    msg.includes('bonus_not_found') ||
+    msg.includes('advance_not_found')
   )
     return NOT_FOUND
 

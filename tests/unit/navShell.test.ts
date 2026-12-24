@@ -52,9 +52,9 @@ describe('Phase 1 icon registry', () => {
     })
   })
 
-  it('uses Lucide icon components (no raw emojis) for all 15 notification kinds', () => {
+  it('uses Lucide icon components (no raw emojis) for all 18 notification kinds', () => {
     const kinds = Object.keys(NOTIFICATION_KIND_STYLE)
-    expect(kinds).toHaveLength(15)
+    expect(kinds).toHaveLength(18)
     for (const kind of kinds) {
       const style = NOTIFICATION_KIND_STYLE[kind]
       expect(style.Icon).toBeDefined()
