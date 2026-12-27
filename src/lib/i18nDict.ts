@@ -1983,4 +1983,19 @@ export const EN: Record<string, string> = {
   "အပိုဆု ဖျက်သိမ်း": "Bonus deleted",
   "ကြိုတင်ငွေ ထုတ်ပေး": "Advance issued",
   "ကြိုတင်ငွေ ဖျက်သိမ်း": "Advance deleted",
+
+  // Fix Pack M (migration 0071) — Agent Monitor hardening, filters, paused fallback, and factory pause context.
+  "စောင့်ကြည့်စာရင်း ဖတ်လို့မရပါ": "Could not load bottle monitor",
+  "ပြန်စမ်းမည်": "Try again",
+  "စက်ရုံ လည်ပတ်မှု ရပ်နားထားသည်": "Factory operations paused",
+  "နောက်ဆုံး မှတ်တမ်းသွင်းရက်:": "Last recorded entry:",
+  "စက်ရုံပိတ်ရက်ကြာနေပါက ရက်ပြက္ခဒိန်အခြေခံ အနီ/အဝါ ရမှတ်များ ကျဆင်းနိုင်ပြီး ရေမယူ/ဗူးမအပ် သတိပေးချက်ကသာ စက်ရုံလည်ပတ်ရက်အလိုက် တိကျစွာ တွက်ချက်ထားပါသည်။": "During extended factory closures, calendar-day Red/Yellow scores may dip; the delivery/return silence alert tracks factory operating days accurately.",
+  "လက်ရှိ": "Active",
+  "အခြေအနေ စစ်ထုတ်ရန်": "Filter by status",
+  "ကိုယ်စားလှယ် အမည် သို့မဟုတ် ကုဒ်ဖြင့် ရှာရန်…": "Search by agent name or code…",
+  "ရှာဖွေမှု ရှင်းရန်": "Clear search",
+  "လက်ရှိ လည်ပတ်နေသော ကိုယ်စားလှယ် မရှိသေးပါ — အောက်တွင် ဗူးကိုင်ထားဆဲ ရပ်ထားသော ကိုယ်စားလှယ်များကို စစ်ဆေးနိုင်ပါသည်။": "No active agents right now — paused agents still holding bottles are listed below.",
+  "ရှာဖွေမှုနှင့် ကိုက်ညီသော ကိုယ်စားလှယ် မတွေ့ပါ": "No agents match your search or filter",
+  "စစ်ထုတ်မှု ရှင်းရန်": "Clear filters",
+  "အသေးစိတ်ကြည့်ရန်": "View details",
 };
