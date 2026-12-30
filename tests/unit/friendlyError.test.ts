@@ -400,4 +400,27 @@ describe('friendlyError', () => {
     expect(friendlyError({ message: 'bonus_not_found' })).toBe(NOT_FOUND)
     expect(friendlyError({ message: 'advance_not_found' })).toBe(NOT_FOUND)
   })
+
+  it('translates Fix Pack N UsersPage error codes (migration 0072)', () => {
+    expect(
+      friendlyError({ message: 'agent_closed_or_archived: target agent is closed or archived' }),
+    ).toBe('စာရင်းပိတ်ပြီး သို့မဟုတ် သိမ်းထားသော ကိုယ်စားလှယ်အတွက် အကောင့် ဖွင့်၍ မရပါ')
+    expect(
+      friendlyError({ message: 'agent_login_exists: an active login already exists for this agent' }),
+    ).toBe('ဒီ ကိုယ်စားလှယ်အတွက် အသုံးပြုနေသော အကောင့် ရှိပြီးသားပါ')
+    expect(
+      friendlyError({
+        message: 'duplicate key value violates unique constraint "profiles_one_active_agent_login"',
+      }),
+    ).toBe('ဒီ ကိုယ်စားလှယ်အတွက် အသုံးပြုနေသော အကောင့် ရှိပြီးသားပါ')
+    expect(
+      friendlyError({ message: 'account_locked: account is temporarily locked due to failed attempts' }),
+    ).toBe('PIN အကြိမ်များစွာ မှားထားသဖြင့် အကောင့် ခေတ္တပိတ်ထားပါသည် — ၁၅ မိနစ်ကြာမှ ပြန်စမ်းပါ')
+    expect(friendlyError({ message: 'agent_id_required' })).toBe(
+      'ကိုယ်စားလှယ် အကောင့်အတွက် ကိုယ်စားလှယ် ရွေးပါ',
+    )
+    expect(friendlyError({ message: 'last_owner: the final active owner account cannot be deactivated' })).toBe(
+      'ပင်မပိုင်ရှင် အကောင့်ကို ပိတ်၍ မရပါ',
+    )
+  })
 })

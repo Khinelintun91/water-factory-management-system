@@ -105,6 +105,8 @@ export function friendlyError(err: unknown): string {
   if (msg.includes('same_day_only'))
     return 'ဒီနေ့ ဖန်တီးတဲ့ စာရင်းကိုပဲ ဒီနေ့ ပြင်/ဖျက် လို့ ရပါတယ်'
 
+  if (msg.includes('agent_closed_or_archived'))
+    return 'စာရင်းပိတ်ပြီး သို့မဟုတ် သိမ်းထားသော ကိုယ်စားလှယ်အတွက် အကောင့် ဖွင့်၍ မရပါ'
   if (msg.includes('agent_closed')) return 'ဒီ ကိုယ်စားလှယ်က စာရင်း ပိတ်ပြီးသား ဖြစ်ပါတယ်'
   if (msg.includes('agent_archived')) return 'ဒီ ကိုယ်စားလှယ်ကို သိမ်းဆည်းထားပြီးသား ဖြစ်ပါတယ်'
   if (msg.includes('agent_inactive')) return 'ဒီ ကိုယ်စားလှယ်ကို ခဏရပ်ထားပါတယ် — စာရင်း သွင်း၍ မရပါ'
@@ -233,10 +235,16 @@ export function friendlyError(err: unknown): string {
     }
   }
 
-  // Admin user RPC codes (admin_create_user / admin_reset_pin).
+  // Admin user RPC codes (admin_create_user / admin_reset_pin / profiles triggers).
   if (msg.includes('username_taken')) return 'ဒီ username ကို တခြားသူ သုံးပြီးသား ဖြစ်ပါတယ်'
   if (msg.includes('invalid_username')) return 'username ပုံစံ မမှန်ပါ'
   if (msg.includes('invalid_role')) return 'ရာထူး ရွေးချယ်မှု မမှန်ပါ'
+  if (msg.includes('agent_id_required')) return 'ကိုယ်စားလှယ် အကောင့်အတွက် ကိုယ်စားလှယ် ရွေးပါ'
+  if (msg.includes('agent_login_exists') || msg.includes('profiles_one_active_agent_login'))
+    return 'ဒီ ကိုယ်စားလှယ်အတွက် အသုံးပြုနေသော အကောင့် ရှိပြီးသားပါ'
+  if (msg.includes('account_locked'))
+    return 'PIN အကြိမ်များစွာ မှားထားသဖြင့် အကောင့် ခေတ္တပိတ်ထားပါသည် — ၁၅ မိနစ်ကြာမှ ပြန်စမ်းပါ'
+  if (msg.includes('last_owner')) return 'ပင်မပိုင်ရှင် အကောင့်ကို ပိတ်၍ မရပါ'
   const pin = msg.match(/pin_must_be_(\d+)_to_12_digits/)
   if (pin) return `PIN က ${pin[1]} လုံးကနေ 12 လုံး အတွင်း ဖြစ်ရပါမယ်`
 
