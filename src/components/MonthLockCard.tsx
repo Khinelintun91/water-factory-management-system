@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AlertTriangle, ChevronDown, Lock } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { supabase } from '../lib/supabase'
@@ -16,7 +16,8 @@ import {
 } from './ui'
 
 /**
- * Shared Month Lock panel used by BOTH HomePage and ReportsPage (OA-7B + OA-11):
+ * Shared Month Lock panel used by HomePage, ReportsPage, and SettingsPage
+ * (OA-7B + OA-11 + Fix Pack O):
  *  - Lock: two-step inline confirmation showing target YYYY-MM, blocking future
  *    months, with an extra red warning when locking the CURRENT Yangon month.
  *  - Unlock (primary owner only): inline mandatory-reason panel calling the
@@ -42,16 +43,21 @@ export default function MonthLockCard({
   const [msg, setMsg] = useState<string | null>(null)
   const [okMsg, setOkMsg] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [today, setToday] = useState(() => todayYangon())
 
-  const today = todayYangon()
+  const loadSeqRef = useRef(0)
+  const mountedRef = useRef(true)
+
   const currentYm = today.slice(0, 7)
   const lockEval = evaluateMonthLockWarning(month, today)
 
   const load = useCallback(async () => {
+    const seq = ++loadSeqRef.current
     const { data, error } = await supabase
       .from('month_locks')
       .select('month')
       .order('month', { ascending: false })
+    if (!mountedRef.current || seq !== loadSeqRef.current) return
     if (error) {
       setLoadError(friendlyError(error))
       return
@@ -61,8 +67,32 @@ export default function MonthLockCard({
   }, [])
 
   useEffect(() => {
-    load()
+    mountedRef.current = true
+    void load()
+    return () => {
+      mountedRef.current = false
+    }
   }, [load])
+
+  // Yangon midnight / month-end rollover: keep max selectable month and
+  // current-month warning fresh if the tab stays open past 00:00 Yangon.
+  useEffect(() => {
+    const syncDay = () => {
+      const next = todayYangon()
+      setToday((prev) => (prev === next ? prev : next))
+    }
+    const onVis = () => {
+      if (document.visibilityState === 'visible') syncDay()
+    }
+    window.addEventListener('focus', syncDay)
+    document.addEventListener('visibilitychange', onVis)
+    const timer = window.setInterval(syncDay, 60_000)
+    return () => {
+      window.removeEventListener('focus', syncDay)
+      document.removeEventListener('visibilitychange', onVis)
+      window.clearInterval(timer)
+    }
+  }, [])
 
   // Reset pending lock confirmation whenever the selected month changes.
   useEffect(() => {
@@ -228,7 +258,7 @@ export default function MonthLockCard({
           <p className="text-sm font-semibold">{month} လကို ပိတ်မှာ သေချာပါသလား?</p>
           {lockEval.isCurrentMonth && (
             <p className="flex items-start gap-2 rounded-lg border border-red-300 bg-red-50 px-2.5 py-2 text-xs font-semibold text-red-700 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
+              <AlertTriangle className="mt-1 h-4 w-4 shrink-0" strokeWidth={ICON_STROKE} aria-hidden="true" />
               <span>လက်ရှိလ ({month}) ကို ပိတ်လိုက်ရင် ယနေ့ မှတ်တမ်းအသစ်များ ထည့်သွင်း၍ မရတော့ပါ။</span>
             </p>
           )}
