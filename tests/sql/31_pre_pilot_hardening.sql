@@ -322,7 +322,10 @@ reset role;
 -- =========================================================================
 
 begin;
--- Seed an unlinked agent login (for AgentsPage one-time link test) and a candidate 2nd owner auth row.
+-- Seed an unlinked open agent, an unlinked agent login (for AgentsPage one-time
+-- link test), and a candidate 2nd owner auth row.
+insert into agents (id, code, name, default_unit_price, deposit_per_bottle) values
+  ('31000000-0000-4000-8000-0000000000a1', 'T31A', 'Pack1 OneTime Link Agent', 300, 0);
 insert into auth.users (id, email) values
   ('31000000-0000-4000-8000-000000000004', 't_unlinked_ag31@waterfactory.local'),
   ('31000000-0000-4000-8000-000000000005', 't_second_own31@waterfactory.local');
@@ -371,12 +374,12 @@ select testkit.assert_true(
      from profiles where id = '33333333-3333-4333-8333-333333333333'),
   'OA-4: display_name and active updates remain allowed');
 
--- One-time link of unlinked agent login (NULL -> open agent) succeeds ONCE...
+-- One-time link of unlinked agent login (NULL -> unlinked open agent) succeeds ONCE...
 update profiles
-   set agent_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+   set agent_id = '31000000-0000-4000-8000-0000000000a1'
  where id = '31000000-0000-4000-8000-000000000004';
 select testkit.assert_true(
-  (select agent_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+  (select agent_id = '31000000-0000-4000-8000-0000000000a1'
      from profiles where id = '31000000-0000-4000-8000-000000000004'),
   'OA-4: one-time NULL -> open agent link succeeds');
 
