@@ -248,6 +248,17 @@ export function friendlyError(err: unknown): string {
   const pin = msg.match(/pin_must_be_(\d+)_to_12_digits/)
   if (pin) return `PIN က ${pin[1]} လုံးကနေ 12 လုံး အတွင်း ဖြစ်ရပါမယ်`
 
+  // Settings validation codes (migration 0073 — Fix Pack O).
+  if (msg.includes('factory_name_blank')) return 'စက်ရုံ အမည် ထည့်ပါ'
+  if (msg.includes('factory_name_too_long')) return 'စက်ရုံ အမည် ၁၂၀ လုံးထက် မကျော်ရပါ'
+  if (msg.includes('setting_invalid_phone')) return 'ဖုန်းနံပါတ် ၁၂၀ လုံးထက် မကျော်ရပါ'
+  if (msg.includes('setting_invalid_address')) return 'လိပ်စာ ၃၀၀ လုံးထက် မကျော်ရပါ'
+  if (msg.includes('setting_invalid_money')) return 'ပုံမှန် ဈေး/အပေါင် ပမာဏ မှန်ကန်စွာ ထည့်ပါ'
+  if (msg.includes('setting_invalid_days')) return 'ကြွေးသတိပေးရက် — ၁ မှ ၃၆၅၀ အတွင်း ထည့်ပါ'
+  if (msg.includes('setting_invalid_refresh'))
+    return 'အလိုအလျောက် ပြန်ဖွင့် စက္ကန့် — ၅ မှ ၃၆၀၀ အတွင်း ထည့်ပါ'
+  if (msg.includes('setting_invalid_timestamp')) return 'Backup အချိန် ပုံစံ မမှန်ပါ'
+
   if (msg.includes('agent_immutable'))
     return 'မှတ်တမ်း ပြင်ဆင်ရာတွင် ကိုယ်စားလှယ်ကို ပြောင်းလဲ၍ မရပါ'
   if (msg.includes('entry_type_immutable'))

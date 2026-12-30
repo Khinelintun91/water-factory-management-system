@@ -32,6 +32,7 @@ import { DropIcon, ICON_STROKE, MoreIcon, NavIcon } from './components/icons'
 import { Card, LoadingState, PrimaryButton, SecondaryButton } from './components/ui'
 import { applyStoredTheme } from './lib/theme'
 import { applyLanguage } from './lib/i18n'
+import { FACTORY_NAME_EVENT } from './lib/settings'
 import { canAccessRoute } from './lib/roles'
 import {
   getGroupedNav,
@@ -46,15 +47,26 @@ applyLanguage()
 function useFactoryName(): string {
   const [name, setName] = useState('ရေသန့်စက်ရုံ')
   useEffect(() => {
+    let active = true
     supabase
       .from('app_settings')
       .select('value')
       .eq('key', 'factory_name')
       .maybeSingle()
       .then(({ data }) => {
+        if (!active) return
         const v = (data as { value: unknown } | null)?.value
-        if (typeof v === 'string' && v.trim()) setName(v)
+        if (typeof v === 'string' && v.trim()) setName(v.trim())
       })
+    const onChanged = (e: Event) => {
+      const next = (e as CustomEvent<unknown>).detail
+      if (typeof next === 'string' && next.trim()) setName(next.trim())
+    }
+    window.addEventListener(FACTORY_NAME_EVENT, onChanged)
+    return () => {
+      active = false
+      window.removeEventListener(FACTORY_NAME_EVENT, onChanged)
+    }
   }, [])
   return name
 }

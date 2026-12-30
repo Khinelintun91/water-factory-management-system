@@ -15,7 +15,7 @@ import { todayYangon } from './types'
  * relies on for restoring mistakes. Auth accounts (PINs live in Supabase
  * Auth) are NOT in this file and must be recreated after a restore.
  */
-const BACKUP_TABLES: { table: string; orderBy: string }[] = [
+export const BACKUP_TABLES: readonly { table: string; orderBy: string }[] = [
   { table: 'agents', orderBy: 'id' },
   { table: 'agent_contacts', orderBy: 'agent_id' },
   { table: 'daily_entries', orderBy: 'id' },
@@ -40,8 +40,9 @@ const BACKUP_TABLES: { table: string; orderBy: string }[] = [
   { table: 'agent_damage_charges', orderBy: 'id' },
   // Bottle stock (migration 0053): bottle_counts precedes fleet_events so
   // source_count_id and source_damage_charge_id FKs restore cleanly.
-  { table: 'bottle_counts', orderBy: 'created_at' },
-  { table: 'fleet_events', orderBy: 'created_at' },
+  // Ordered by unique PK `id` so 1,000-row pagination never drops/duplicates rows.
+  { table: 'bottle_counts', orderBy: 'id' },
+  { table: 'fleet_events', orderBy: 'id' },
   { table: 'salary_settings', orderBy: 'user_id' },
   { table: 'advances', orderBy: 'id' },
   { table: 'bonuses', orderBy: 'id' },
@@ -61,6 +62,7 @@ const BACKUP_TABLES: { table: string; orderBy: string }[] = [
 ]
 
 const PAGE_SIZE = 1000
+const REVOKE_DELAY_MS = 10_000
 
 async function fetchAllRows(table: string, orderBy: string): Promise<unknown[]> {
   const rows: unknown[] = []
@@ -110,16 +112,19 @@ export async function exportBackup(): Promise<{ filename: string; rowCounts: Rec
   a.href = url
   a.download = filename
   a.click()
-  URL.revokeObjectURL(url)
+  // Delay revoking the object URL so mobile Safari/Chrome PWAs finish reading
+  // the blob before it is freed (synchronous revoke can produce 0-byte files).
+  globalThis.setTimeout(() => URL.revokeObjectURL(url), REVOKE_DELAY_MS)
 
-  // Stamp the backup time. `value` is jsonb: pass the raw ISO string so it
-  // is stored as a plain JSON string (an extra JSON.stringify here would
-  // double-encode it and break the overdue check). A failed stamp must
-  // surface, not pass silently.
+  // Stamp the backup time via upsert so a missing row (e.g. after a wipe) is
+  // created instead of silently updating 0 rows. `value` is jsonb: pass the
+  // raw ISO string; updated_at is stamped server-side by migration 0073.
   const { error: stampError } = await supabase
     .from('app_settings')
-    .update({ value: payload.exported_at, updated_at: new Date().toISOString() })
-    .eq('key', 'last_backup_at')
+    .upsert(
+      { key: 'last_backup_at', value: payload.exported_at },
+      { onConflict: 'key' },
+    )
   if (stampError) throw new Error(`last_backup_at: ${stampError.message}`)
 
   return { filename, rowCounts }
@@ -151,9 +156,14 @@ export async function getLastBackupAt(): Promise<LastBackupResult> {
   return { ok: true, value: v }
 }
 
-/** Backup is overdue when none exists or the last one is 7+ days old. */
+/**
+ * Backup is overdue when none exists, the timestamp is blank/unparseable
+ * (fail-safe true), or the last backup is 7+ days old.
+ */
 export function isBackupOverdue(lastBackupAt: string | null): boolean {
-  if (!lastBackupAt) return true
-  const ageMs = Date.now() - new Date(lastBackupAt).getTime()
+  if (!lastBackupAt || !lastBackupAt.trim()) return true
+  const ts = new Date(lastBackupAt).getTime()
+  if (Number.isNaN(ts)) return true
+  const ageMs = Date.now() - ts
   return ageMs >= 7 * 24 * 60 * 60 * 1000
 }
